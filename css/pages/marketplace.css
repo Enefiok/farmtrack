@@ -59,7 +59,7 @@
 .mk-detail dd { margin: 0; font-weight: 500; text-align: right; }
 
 /* The page has its own search box, so the top bar one is hidden here */
-body.on-market #search-box { display: none; }
+/* the top bar search is hidden here too; see .no-topsearch in bank.css */
 
 @media (max-width: 760px) {
   .mk-grid { grid-template-columns: minmax(0, 1fr); }

@@ -1,0 +1,33 @@
+/* css/pages/bank.css - Bank Connections page. Uses the shared colour variables, so dark mode works with no extra rules. */
+.bk { max-width: 1040px; }
+.bk-head { margin-bottom: 22px; }
+.bk-eyebrow { margin: 0 0 8px; font-size: 12px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--green); }
+.bk-head h1 { margin: 0 0 8px; font-size: 28px; font-weight: 500; }
+.bk-sub { margin: 0; font-size: 14px; color: var(--muted); }
+
+.bk-card { display: flex; flex-direction: column; align-items: center; padding: 56px 32px 32px; border: 1px solid var(--line); border-radius: 20px; background: var(--card); text-align: center; }
+.bk-art { position: relative; width: 144px; height: 144px; margin-bottom: 28px; }
+.bk-circle { display: grid; place-items: center; width: 144px; height: 144px; border-radius: 50%; background: var(--green-tint); color: var(--green); }
+.bk-lock { position: absolute; right: -8px; bottom: -6px; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: #f4d682; color: #5c4513; border: 4px solid var(--card); box-sizing: content-box; }
+:root[data-theme="dark"] .bk-lock { background: #8a6d22; color: #fff4d6; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .bk-lock { background: #8a6d22; color: #fff4d6; } }
+
+.bk-pill { display: inline-block; padding: 5px 12px; border-radius: 8px; background: var(--field); font-size: 13px; color: var(--muted); }
+.bk-card h2 { margin: 24px 0 14px; max-width: 560px; font-size: 26px; font-weight: 500; line-height: 1.25; }
+.bk-text { margin: 0 0 28px; max-width: 460px; font-size: 16px; line-height: 1.75; color: var(--muted); }
+.bk-card .btn { height: 48px; padding: 0 28px; gap: 10px; border-radius: 10px; font-weight: 600; }
+.bk-preview { margin: 16px 0 0; font-size: 13px; color: var(--muted); }
+
+.bk-trust { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 24px; width: 100%; margin: 36px 0 0; padding: 22px 12px 0; border-top: 1px solid var(--line); list-style: none; font-size: 14px; }
+.bk-trust li { display: inline-flex; align-items: center; gap: 10px; }
+.bk-trust .i { color: var(--green); }
+
+/* No search in the top bar on pages that have their own search or nothing to search */
+body.no-topsearch #search-box { display: none; }
+
+@media (max-width: 760px) {
+  .bk-head h1 { font-size: 24px; }
+  .bk-card { padding: 36px 18px 24px; }
+  .bk-card h2 { font-size: 22px; }
+  .bk-trust { flex-direction: column; justify-content: flex-start; }
+}

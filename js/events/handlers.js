@@ -59,6 +59,7 @@
       case "view-purchase": openViewPurchaseModal(act.dataset.id, act); break;
       case "view-sale": openViewSaleModal(act.dataset.id, act); break;
       case "view-expense": openViewExpenseModal(act.dataset.id, act); break;
+      case "bank-connect": toast("Bank connections are not available yet. This is a preview."); break;
       case "view-offer": openOfferModal(act.dataset.id, act); break;
       case "market-cat": mkState.cat = act.dataset.cat; paintMarket(); break;
       case "market-clear": mkState.query = ""; mkState.cat = "all"; { const ms = $("#mk-search"); if (ms) ms.value = ""; } paintMarket(); break;

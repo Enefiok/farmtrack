@@ -71,5 +71,5 @@
   const farmType = () => String(params.get("type") || (farm() && farm().farm_type) || "layers").toLowerCase();
   const hasEggs = () => farmType() !== "broilers";
   const visibleTabs = () => TABS.filter(([k]) => k !== "production" || hasEggs());
-  const NAV = [["dashboard", "Dashboard"], ["records", "Records"], ["inventory", "Inventory"], ["marketplace", "Marketplace"], ["reports", "Reports"], ["users", "Users & Permissions"]];
-  const NAV_ICON = { dashboard: "dashboard", records: "records", inventory: "inventory", marketplace: "market", reports: "reports", users: "users" };
+  const NAV = [["dashboard", "Dashboard"], ["records", "Records"], ["inventory", "Inventory"], ["marketplace", "Marketplace"], ["bank", "Bank Connections"], ["reports", "Reports"], ["users", "Users & Permissions"]];
+  const NAV_ICON = { dashboard: "dashboard", records: "records", inventory: "inventory", marketplace: "market", bank: "bank", reports: "reports", users: "users" };
