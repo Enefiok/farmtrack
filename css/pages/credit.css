@@ -1,0 +1,50 @@
+/* css/pages/credit.css - Credit Profile page. Uses the shared colour variables, so dark mode works with no extra rules. */
+.cr { max-width: 1040px; }
+.cr-head { margin-bottom: 22px; }
+.cr-eyebrow { margin: 0 0 8px; font-size: 12px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--green); }
+.cr-head h1 { margin: 0 0 8px; font-size: 28px; font-weight: 500; }
+.cr-sub { margin: 0; font-size: 14px; color: var(--muted); }
+
+.cr-notice { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 20px; padding: 16px 20px; border: 1px solid #e6dfb0; border-radius: 12px; background: #f7f3db; color: #4a4320; font-size: 14px; line-height: 1.5; }
+.cr-notice p { margin: 0; }
+.cr-notice .i { flex: none; margin-top: 1px; }
+:root[data-theme="dark"] .cr-notice { background: #2b2916; border-color: #4a4524; color: #e6e0b8; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .cr-notice { background: #2b2916; border-color: #4a4524; color: #e6e0b8; } }
+
+.cr-grid { display: grid; grid-template-columns: 5fr 8fr; gap: 24px; align-items: stretch; }
+.cr-card { padding: 28px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); }
+.cr-card h2 { margin: 0; font-size: 18px; font-weight: 500; }
+
+.cr-side { display: flex; flex-direction: column; align-items: center; text-align: center; padding-top: 40px; }
+.cr-ring { position: relative; width: 180px; height: 180px; margin-bottom: 26px; }
+.cr-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.cr-ring circle { fill: none; stroke-width: 16; }
+.cr-ring .t { stroke: var(--field); }
+.cr-ring .v { stroke: var(--green); stroke-linecap: round; }
+.cr-ring > div { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.cr-ring b { font-size: 38px; font-weight: 600; line-height: 1.1; }
+.cr-ring span { font-size: 14px; color: var(--muted); }
+.cr-side h2 { font-size: 20px; margin-bottom: 14px; }
+.cr-side p { margin: 0 0 26px; max-width: 320px; font-size: 14px; line-height: 1.7; color: var(--muted); }
+.cr-side .btn { height: 44px; padding: 0 20px; gap: 10px; border-radius: 10px; font-weight: 500; }
+
+.cr-list h2 { margin-bottom: 8px; }
+.cr-list ul { margin: 0; padding: 0; list-style: none; }
+.cr-list li { display: flex; align-items: center; gap: 16px; padding: 18px 0; border-top: 1px solid var(--line); }
+.cr-list li:first-child { border-top: 0; }
+.cr-ico { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 10px; background: var(--green-tint); color: var(--green); }
+.cr-name { flex: 1; min-width: 0; font-size: 15px; }
+.cr-badge { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 5px 12px; border-radius: 8px; font-size: 13px; font-weight: 500; }
+.cr-badge.verified { background: var(--green-tint); color: var(--green); }
+.cr-badge.self { background: #fdf1d6; color: #8a5a12; }
+.cr-badge.missing { background: var(--field); color: var(--muted); }
+:root[data-theme="dark"] .cr-badge.self { background: #3a2f14; color: #f0c675; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .cr-badge.self { background: #3a2f14; color: #f0c675; } }
+
+@media (max-width: 860px) {
+  .cr-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .cr-head h1 { font-size: 24px; }
+  .cr-card { padding: 22px 18px; }
+}

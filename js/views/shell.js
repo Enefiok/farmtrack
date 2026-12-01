@@ -58,7 +58,7 @@
     renderNav();
     const view = $("#view");
     const { page, sub } = route();
-    document.body.classList.toggle("no-topsearch", page === "marketplace" || page === "bank"); // these pages have their own search or nothing to search
+    document.body.classList.toggle("no-topsearch", page === "marketplace" || page === "bank" || page === "credit"); // these pages have their own search or nothing to search
     const names = Object.fromEntries(NAV);
     document.title = `${names[page]} | AgroFlow`;
     if (state.status === "loading") { view.innerHTML = loadingView(); return; }
@@ -80,6 +80,8 @@
       if (state.inventory.farmId !== state.farmId) state.inventory = { items: [], units: [], status: "idle", farmId: state.farmId };
       if (state.inventory.status === "idle") loadInventory();
       view.innerHTML = inventoryView();
+    } else if (page === "credit") {
+      view.innerHTML = creditView();
     } else if (page === "bank") {
       view.innerHTML = bankView();
     } else if (page === "marketplace") {
