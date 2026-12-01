@@ -1,0 +1,68 @@
+/* css/pages/marketplace.css - Marketplace page. Uses the shared colour variables, so dark mode works with no extra rules. */
+.mk { max-width: 1040px; }
+.mk-head { margin-bottom: 22px; }
+.mk-eyebrow { margin: 0 0 8px; font-size: 12px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--green); }
+.mk-head h1 { margin: 0 0 8px; font-size: 28px; font-weight: 500; }
+.mk-sub { margin: 0; font-size: 14px; color: var(--muted); }
+
+.mk-search { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--muted); }
+.mk-search:focus-within { border-color: var(--green); box-shadow: 0 0 0 3px var(--ring); }
+.mk-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: 14px; color: var(--text); }
+.mk-search input::placeholder { color: var(--muted); }
+
+.mk-chips { display: flex; gap: 8px; margin: 16px 0 20px; overflow-x: auto; padding-bottom: 2px; }
+.mk-chip { flex: none; height: 38px; padding: 0 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font-size: 14px; font-weight: 500; }
+.mk-chip:hover { background: var(--green-tint); }
+.mk-chip[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: #fff; }
+:root[data-theme="dark"] .mk-chip[aria-pressed="true"] { color: #0b1f13; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mk-chip[aria-pressed="true"] { color: #0b1f13; } }
+
+.mk-meta { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 14px; font-size: 13px; color: var(--muted); }
+
+.mk-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.mk-card { display: flex; flex-direction: column; padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
+.mk-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.mk-ico { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 14px; background: var(--green-tint); color: var(--green); }
+.mk-closes { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #b5541c; }
+:root[data-theme="dark"] .mk-closes { color: #f0a060; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mk-closes { color: #f0a060; } }
+.mk-card h3 { margin: 22px 0 6px; font-size: 20px; font-weight: 500; }
+.mk-supplier { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); }
+.mk-verified { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 8px; background: var(--green-tint); color: var(--green); font-size: 13px; font-weight: 500; }
+.mk-price { margin: 20px 0 14px; display: flex; align-items: baseline; gap: 8px; }
+.mk-price b { font-size: 26px; font-weight: 700; }
+.mk-price span { font-size: 15px; color: var(--muted); }
+
+/* Dark bar = paid, lighter bar = reserved, track = still open */
+.mk-bar { position: relative; height: 8px; border-radius: 999px; background: var(--field); overflow: hidden; }
+.mk-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; }
+.mk-bar .r { background: var(--green-soft); }
+.mk-bar .p { background: var(--green); }
+.mk-counts { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+.mk-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: auto; padding-top: 20px; }
+.mk-loc { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 14px; color: var(--muted); }
+.mk-foot .btn { flex: none; height: 44px; padding: 0 20px; gap: 8px; border-radius: 10px; font-weight: 500; }
+.mk-note { margin: 20px 0 0; font-size: 13px; color: var(--muted); }
+
+.mk-empty { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; padding: 48px 16px; text-align: center; border: 1px dashed var(--line); border-radius: 16px; color: var(--muted); }
+.mk-empty > .i { margin-bottom: 12px; color: var(--green); }
+.mk-empty h2 { margin: 0 0 6px; font-size: 18px; font-weight: 500; color: var(--text); }
+.mk-empty p { margin: 0 0 16px; font-size: 13px; }
+
+.mk-modal { width: min(100%, 520px); }
+.mk-modal .mk-top { margin-bottom: 18px; }
+.mk-modal .sub { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+.mk-detail { margin: 0 0 4px; border: 1px solid var(--line); border-radius: 12px; }
+.mk-detail > div { display: flex; justify-content: space-between; gap: 16px; padding: 12px 16px; font-size: 14px; }
+.mk-detail > div + div { border-top: 1px solid var(--line); }
+.mk-detail dt { color: var(--muted); }
+.mk-detail dd { margin: 0; font-weight: 500; text-align: right; }
+
+/* The page has its own search box, so the top bar one is hidden here */
+body.on-market #search-box { display: none; }
+
+@media (max-width: 760px) {
+  .mk-grid { grid-template-columns: minmax(0, 1fr); }
+  .mk-head h1 { font-size: 24px; }
+  .mk-card { padding: 18px; }
+}

@@ -93,8 +93,16 @@
     more: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
     archive: '<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
     convert: '<path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/>',
+    market: '<path d="M4 9.5 5.5 4h13L20 9.5"/><path d="M4 9.5a2.5 2.5 0 0 0 4 2 2.5 2.5 0 0 0 4 0 2.5 2.5 0 0 0 4 0 2.5 2.5 0 0 0 4-2"/><path d="M5 12.5V20h14v-7.5"/><path d="M10 20v-4.5h4V20"/>',
+    feedBag: '<path d="M6 7.500h12l1.500 12.200a1 1 0 0 1-1 1.100H5.500a1 1 0 0 1-1-1.100z"/><path d="M6 7.500 5 3.500h14l-1 4"/><path d="M7.200 5.500h9.600"/><rect x="8.500" y="11.500" width="7" height="5" rx=".6"/>',
+    chick: '<circle cx="14.500" cy="7.500" r="3.500"/><path d="M18 7.500l2.500 1-2.500 1"/><path d="M12 10.500C7 10.500 4 13 4 16.500 4 19 6 20 8.500 20H14c3 0 4.500-1.500 4.500-4 0-2-1-4-3.500-5"/><path d="M9.500 20v2M13 20v2"/><path d="M14.500 6.500h.01"/>',
+    syringe: '<path d="m18 2 4 4"/><path d="m17 7 3-3"/><path d="M19 9 8.700 19.300a1 1 0 0 1-1.400 0L4.700 16.700a1 1 0 0 1 0-1.400L15 5"/><path d="m9 11 4 4"/><path d="m5 19-3 3"/><path d="m14 4 6 6"/>',
+    drinker: '<path d="M9.500 6.500v-2h5v2"/><path d="M7 6.500h10l.8 10.500H6.200z"/><path d="M3.500 17h17l-1 3.500h-15z"/><path d="M10 10h4"/>',
+    pin: '<path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    verified: '<path d="M12 3 5 6v5c0 4.500 3 8 7 10 4-2 7-5.500 7-10V6z"/><path d="m9 12 2 2 4-4"/>',
+    arrowRight: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
     history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
   };
   const icon = (name, size = 18) =>
     `<svg class="i" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
-

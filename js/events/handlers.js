@@ -59,6 +59,9 @@
       case "view-purchase": openViewPurchaseModal(act.dataset.id, act); break;
       case "view-sale": openViewSaleModal(act.dataset.id, act); break;
       case "view-expense": openViewExpenseModal(act.dataset.id, act); break;
+      case "view-offer": openOfferModal(act.dataset.id, act); break;
+      case "market-cat": mkState.cat = act.dataset.cat; paintMarket(); break;
+      case "market-clear": mkState.query = ""; mkState.cat = "all"; { const ms = $("#mk-search"); if (ms) ms.value = ""; } paintMarket(); break;
       case "add-item": openItemModal(null, act); break;
       case "edit-item": if (!allowed(canEdit("inventory"))) break; openEditItemModal(findItem(act.dataset.id), act); break;
       case "archive-item": if (!allowed(canEdit("inventory"))) break; archiveItemAction(findItem(act.dataset.id)); break;
@@ -143,6 +146,7 @@
   });
 
   document.addEventListener("input", (e) => {
+    if (e.target.id === "mk-search") { mkState.query = e.target.value; paintMarket(); return; }
     if (e.target.id === "search") {
       state.recPage = 0;
       state.query = e.target.value;
