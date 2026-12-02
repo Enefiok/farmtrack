@@ -127,6 +127,9 @@
         closeMenus();
         if (act.dataset.id !== state.farmId) { state.farmId = act.dataset.id; boot(); }
         break;
+      case "switch-workspace": setWorkspace(act.dataset.ws); break;
+      case "sp-retry": state.supplier.status = "idle"; loadSupplier(); break;
+      case "sp-onboard": openSupplierOnboardModal(act); break;
       case "signout":
         (async () => {
           act.disabled = true;

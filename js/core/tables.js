@@ -71,5 +71,8 @@
   const farmType = () => String(params.get("type") || (farm() && farm().farm_type) || "layers").toLowerCase();
   const hasEggs = () => farmType() !== "broilers";
   const visibleTabs = () => TABS.filter(([k]) => k !== "production" || hasEggs());
-  const NAV = [["dashboard", "Dashboard"], ["records", "Records"], ["inventory", "Inventory"], ["marketplace", "Marketplace"], ["bank", "Bank Connections"], ["credit", "Credit Profile"], ["reports", "Reports"], ["users", "Users & Permissions"]];
-  const NAV_ICON = { dashboard: "dashboard", records: "records", inventory: "inventory", marketplace: "market", bank: "bank", credit: "profile", reports: "reports", users: "users" };
+  const NAV = [["dashboard", "Dashboard"], ["records", "Records"], ["inventory", "Inventory"], ["marketplace", "Marketplace"], ["bank", "Bank Connections"], ["credit", "Credit Profile"], ["reports", "Reports"], ["ai", "AI Adviser"], ["users", "Users & Permissions"]];
+  const NAV_ICON = { dashboard: "dashboard", records: "records", inventory: "inventory", marketplace: "market", bank: "bank", credit: "profile", reports: "reports", users: "users", ai: "sparkle",
+    "sup-dashboard": "dashboard", "sup-products": "inventory", "sup-listings": "records", "sup-offers": "market", "sup-profile": "profile" };
+  // The "My Supplier Business" workspace has its own sidebar. Page keys start with "sup-" so they never clash with farm pages.
+  const SUPPLIER_NAV = [["sup-dashboard", "Dashboard"], ["sup-products", "Products"], ["sup-listings", "Listings"], ["sup-offers", "Bulk Offers"], ["sup-profile", "Business Profile"]];

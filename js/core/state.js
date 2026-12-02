@@ -12,6 +12,11 @@
   const state = {
     user: { name: "Jane Doe", email: "jane1122@gmail.com" },
     farms: [],      // filled by api.loadFarms()
+    // Which workspace is open: "farm" (My Farm) or "supplier" (My Supplier Business). Remembered between visits.
+    workspace: (function () { try { return localStorage.getItem("agroflow:v1:workspace") === "supplier" ? "supplier" : "farm"; } catch (e) { return "farm"; } })(),
+    // The user's supplier profile (GET /api/suppliers/profile/). profile is null when they have not applied yet.
+    // status: idle | loading | ready | error
+    supplier: { status: "idle", profile: null, error: "" },
     farmId: null,
     settings: { dailyEggTarget: 0 }, // 0 = use number of live birds as the target
     data: emptyData(),

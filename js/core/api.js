@@ -1034,6 +1034,19 @@
     });
   };
 
+  // The supplier profile. is_verified is the backend's "verified supplier" flag; onboarding_status is PENDING, APPROVED or REJECTED.
+  const normSupplier = function (x) {
+    x = x || {};
+    return {
+      id: x.id,
+      business_name: x.business_name || "",
+      business_type: String(x.business_type || "").toUpperCase(),
+      onboarding_status: String(x.onboarding_status || "").toUpperCase(),
+      rejection_reason: x.rejection_reason || "",
+      is_verified: x.is_verified === true
+    };
+  };
+
   const E = CONFIG.ENDPOINTS;
 
   const AgroAPI = {
@@ -1672,6 +1685,33 @@
     listMarketOffers: function () { return listAll("/api/marketplace/offers/"); },
     // Products carry supplier_name, category, base_unit_name and a nested "listings" array (with location).
     listMarketProducts: function () { return listAll("/api/marketplace/products/"); },
+    // --- AI Farm Adviser ---
+    // data = { farm_id, message, conversation_id? }. Returns the assistant's message (content, sources_used, is_safe, messages_remaining).
+    // A 429 means the monthly message limit is used up; its message is ready to show.
+    aiChat: function (data) {
+      const body = { farm_id: toId(data.farm_id), message: data.message };
+      if (data.conversation_id != null && data.conversation_id !== "" && !/^demo-/.test(String(data.conversation_id))) body.conversation_id = toId(data.conversation_id);
+      return request("POST", "/api/ai/chat/", body);
+    },
+    // Every conversation of this farm, each with its messages.
+    aiHistory: function (farmId) { return listAll("/api/ai/history/?farm_id=" + encodeURIComponent(farmId)); },
+    // feedback: "HELPFUL" or "NOT_HELPFUL"
+    aiFeedback: function (messageId, feedback) { return request("POST", "/api/ai/messages/" + encodeURIComponent(messageId) + "/feedback/", { feedback: feedback }); },
+    // --- Supplier workspace ---
+    // Apply to be a supplier. body: { business_name, business_type, registration_number, address, tax_id?, phone?, website? }.
+    // Returns the new profile (onboarding_status PENDING until the AgroFlow team reviews it).
+    onboardSupplier: async function (body) {
+      return normSupplier(await request("POST", "/api/suppliers/onboard/", body));
+    },
+    // The signed-in user's supplier profile, or null when they have not applied to be a supplier yet (404 / 403).
+    getSupplierProfile: async function () {
+      try {
+        return normSupplier(await request("GET", "/api/suppliers/profile/"));
+      } catch (err) {
+        if (err && (err.status === 404 || err.status === 403)) return null;
+        throw err;
+      }
+    },
     // data = { offer_id, farm_id, quantity }. Joining is free and only creates a RESERVED order.
     joinGroupOrder: function (data) {
       return request("POST", "/api/group-orders/join/", { offer_id: toId(data.offer_id), farm_id: toId(data.farm_id), quantity: data.quantity });

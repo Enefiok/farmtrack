@@ -4,7 +4,8 @@
    expiry_date, terms_and_conditions, status, created_at.
    The page also calls GET /api/marketplace/products/ and joins it to each offer by listing id, to add supplier_name,
    unit (base_unit_name), location and category. These are used when present and hidden when not:
-   supplier_verified (not sent by the backend yet), reserved_quantity and paid_quantity (not sent yet; they hide the progress bar). */
+   The offers call now also sends reserved_quantity, paid_quantity and progress_percentage (0 to 100) on every offer.
+   The products call sends supplier_is_verified (boolean), which drives the Verified badge. */
 "use strict";
 
   const MARKET_CATS = [["all", "All offers"], ["feed", "Feed"], ["chicks", "Chicks"], ["vaccines", "Vaccines"], ["equipment", "Equipment"]];
@@ -52,12 +53,18 @@
     const title = o.product_name || "Offer";
     const cat = MARKET_CAT_ICON[o.category] ? o.category : mkGuessCat(title);
     return {
-      id: o.id, title: title, supplier: o.supplier_name || "", verified: !!(o.supplier_verified || o.verified),
+      id: o.id, title: title, supplier: o.supplier_name || "", verified: !!(o.supplier_is_verified || o.supplier_verified || o.verified),
       price: disc != null ? disc : orig, original: disc != null && orig != null && orig > disc ? orig : null,
       unit: o.unit || o.base_unit_name || "", target: mkNum(o.target_quantity), min: mkNum(o.min_threshold),
-      reserved: mkNum(o.reserved_quantity), paid: mkNum(o.paid_quantity), location: o.location || "", cat: cat,
+      reserved: mkNum(o.reserved_quantity), paid: mkNum(o.paid_quantity), progress: mkNum(o.progress_percentage), location: o.location || "", cat: cat,
       expiry: exp && !isNaN(exp) ? exp : null, terms: o.terms_and_conditions || "",
     };
+  }
+
+  // The server sends progress_percentage (0 to 100). If it is missing, work it out from reserved and target.
+  function mkProgress(o) {
+    if (o.progress != null) return Math.max(0, Math.min(100, Math.round(o.progress)));
+    return mkPct(o.reserved, o.target);
   }
 
   function mkDaysLeft(o) { return o.expiry ? Math.ceil((o.expiry - Date.now()) / 864e5) : null; }
@@ -91,7 +98,7 @@
         products.forEach((p) => (p.listings || []).forEach((l) => { byListing[l.id] = { p: p, l: l }; }));
         rows = offers.map((o) => {
           const hit = byListing[o.listing];
-          return hit ? Object.assign({}, o, { supplier_name: hit.p.supplier_name, unit: hit.p.base_unit_name, location: hit.l.location, category: mkCatOf(hit.p.category) }) : o;
+          return hit ? Object.assign({}, o, { supplier_name: hit.p.supplier_name, supplier_is_verified: hit.p.supplier_is_verified, unit: hit.p.base_unit_name, location: hit.l.location, category: mkCatOf(hit.p.category) }) : o;
         });
       }
       mkState.offers = rows.map(mkNorm);
@@ -126,8 +133,8 @@
       <h3>${esc(o.title)}</h3>
       ${o.supplier ? `<div class="mk-supplier"><span>${esc(o.supplier)}</span>${o.verified ? `<span class="mk-verified">${icon("verified", 13)}Verified</span>` : ""}</div>` : ""}
       <div class="mk-price"><b>${o.price != null ? mkMoney(o.price) : "Price on request"}</b>${o.unit ? `<span>/ ${esc(o.unit)}</span>` : ""}${o.original ? `<s>${mkMoney(o.original)}</s><em>${off}% off</em>` : ""}</div>
-      ${hasBar ? `<div class="mk-bar" role="img" aria-label="${mkQty(o.reserved)} of ${mkQty(o.target)} reserved${o.paid != null ? `, ${mkQty(o.paid)} paid` : ""}"><i class="r" style="width:${mkPct(o.reserved, o.target)}%"></i>${o.paid != null ? `<i class="p" style="width:${mkPct(o.paid, o.target)}%"></i>` : ""}</div>
-      <div class="mk-counts"><span>${mkQty(o.reserved)} of ${mkQty(o.target)} reserved</span>${o.paid != null ? `<span>${mkQty(o.paid)} paid</span>` : ""}</div>`
+      ${hasBar ? `<div class="mk-bar" role="img" aria-label="${mkProgress(o)}% reserved, ${mkQty(o.reserved)} of ${mkQty(o.target)}${o.paid != null ? `, ${mkQty(o.paid)} paid` : ""}"><i class="r" style="width:${mkProgress(o)}%"></i>${o.paid != null ? `<i class="p" style="width:${mkPct(o.paid, o.target)}%"></i>` : ""}</div>
+      <div class="mk-counts"><span>${mkProgress(o)}% reserved \u00b7 ${mkQty(o.reserved)} of ${mkQty(o.target)}</span>${o.paid != null ? `<span>${mkQty(o.paid)} paid</span>` : ""}</div>`
       : `<div class="mk-counts mk-targets"><span>${o.target != null ? `Target ${mkQty(o.target)}` : ""}</span><span>${o.min != null ? `Minimum ${mkQty(o.min)}` : ""}</span></div>`}
       <div class="mk-foot">
         <span class="mk-loc">${o.location ? `${icon("pin", 15)}${esc(o.location)}` : ""}</span>

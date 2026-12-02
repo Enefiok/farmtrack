@@ -12,7 +12,9 @@
   <link rel="stylesheet" href="../css/pages/marketplace.css">
   <link rel="stylesheet" href="../css/pages/bank.css">
   <link rel="stylesheet" href="../css/pages/credit.css">
+  <link rel="stylesheet" href="../css/pages/ai.css">
   <link rel="stylesheet" href="../css/components/farm-switcher.css">
+  <link rel="stylesheet" href="../css/components/workspace.css">
   <link rel="stylesheet" href="../css/components/notifications.css">
   <link rel="stylesheet" href="../css/components/targets.css">
   <link rel="stylesheet" href="../css/components/theme.css">
@@ -36,6 +38,10 @@
         <label class="search" id="search-box"></label>
         <div class="spacer"></div>
         <button class="icon-btn" type="button" id="theme-btn" aria-label="Toggle dark mode"></button>
+        <div class="menu-wrap" id="ws-wrap">
+          <button class="ws-btn" type="button" id="ws-btn" data-menu="ws-menu" aria-haspopup="true"></button>
+          <div class="menu" id="ws-menu" hidden></div>
+        </div>
         <div class="menu-wrap">
           <button class="icon-btn" data-menu="bell-menu" aria-label="Notifications" aria-haspopup="true" id="bell-btn"></button>
           <div class="menu" id="bell-menu" hidden><span class="note">No new notifications.</span></div>
@@ -73,6 +79,8 @@
 <script src="../js/views/shell.js"></script>
 <script src="../js/views/inventory.js"></script>
 <script src="../js/views/marketplace.js"></script>
+<script src="../js/views/supplier.js"></script>
+<script src="../js/views/ai.js"></script>
 <script src="../js/views/bank.js"></script>
 <script src="../js/views/credit.js"></script>
 <script src="../js/views/users.js"></script>
