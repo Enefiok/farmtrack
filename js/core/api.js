@@ -1667,6 +1667,13 @@
     revokeInvitation: function (data) {
       return request("DELETE", "/api/invitations/manage/", { invitation_id: toId(data.invitation_id), farm_id: toId(data.farm_id) });
     },
+    // --- Marketplace ---
+    // Every open bulk offer (all pages). Farmers only read these.
+    listMarketOffers: function () { return listAll("/api/marketplace/offers/"); },
+    // data = { offer_id, farm_id, quantity }. Joining is free and only creates a RESERVED order.
+    joinGroupOrder: function (data) {
+      return request("POST", "/api/group-orders/join/", { offer_id: toId(data.offer_id), farm_id: toId(data.farm_id), quantity: data.quantity });
+    },
     updateMemberRole: function (farmId, membershipId, role) {
       return request("PATCH", farmUrl("members", farmId) + encodeURIComponent(membershipId) + "/role/", { role: role });
     },
