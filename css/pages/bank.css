@@ -31,3 +31,34 @@ body.no-topsearch #search-box { display: none; }
   .bk-card h2 { font-size: 22px; }
   .bk-trust { flex-direction: column; justify-content: flex-start; }
 }
+
+/* Connected banks, transactions and the disconnect window */
+.bk-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+.bk-bar h2 { margin: 0; font-size: 18px; font-weight: 500; }
+.bk-bar .btn { height: 44px; padding: 0 20px; gap: 8px; border-radius: 10px; font-weight: 500; }
+.bk-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.bk-conn { display: flex; flex-direction: column; padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
+.bk-conn-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.bk-ico { width: 48px; height: 48px; border-radius: 12px; }
+.bk-conn h3 { margin: 18px 0 4px; font-size: 18px; font-weight: 500; }
+.bk-acct { margin: 0; font-size: 14px; color: var(--muted); }
+.bk-since { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.bk-conn-foot { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+.bk-conn-foot .btn { height: 40px; padding: 0 16px; border-radius: 10px; font-size: 14px; font-weight: 500; }
+.btn.bk-danger { color: var(--error); }
+.btn.bk-danger:hover { background: transparent; border-color: var(--error); }
+.btn.bk-danger-solid { background: var(--error); border-color: var(--error); color: #fff; }
+.bk-note { margin: 20px 0 0; font-size: 13px; color: var(--muted); }
+
+.bk-txns { list-style: none; margin: 8px 0 0; padding: 0; max-height: 52vh; overflow-y: auto; }
+.bk-txns li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 0; border-top: 1px solid var(--line); }
+.bk-txns li:first-child { border-top: 0; }
+.bk-txns b { display: block; font-size: 14px; font-weight: 500; }
+.bk-txns small { font-size: 12px; color: var(--muted); }
+.bk-txns span { flex: none; font-size: 14px; font-weight: 600; }
+.bk-txns .in { color: var(--green); }
+
+@media (max-width: 760px) {
+  .bk-list { grid-template-columns: minmax(0, 1fr); }
+  .bk-bar { flex-direction: column; align-items: stretch; }
+}

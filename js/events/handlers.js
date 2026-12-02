@@ -60,7 +60,11 @@
       case "view-sale": openViewSaleModal(act.dataset.id, act); break;
       case "view-expense": openViewExpenseModal(act.dataset.id, act); break;
       case "credit-records": location.hash = "#/records"; break;
-      case "bank-connect": toast("Bank connections are not available yet. This is a preview."); break;
+      case "bank-connect": bankConnect(act); break;
+      case "bank-retry": bkState.status = "idle"; loadBank(); break;
+      case "bank-txns": openTxnModal(act.dataset.id, act); break;
+      case "bank-disconnect": openDisconnectModal(act.dataset.id, act); break;
+      case "bank-disconnect-confirm": bankDisconnect(act.dataset.id); break;
       case "market-retry": mkState.status = "idle"; loadMarket(); break;
       case "view-offer": openOfferModal(act.dataset.id, act); break;
       case "market-cat": mkState.cat = act.dataset.cat; paintMarket(); break;

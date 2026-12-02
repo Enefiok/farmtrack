@@ -2,8 +2,9 @@
    Data comes from GET /api/marketplace/offers/ (AgroAPI.listMarketOffers). With ?demo=1 it shows sample offers instead.
    The API gives: id, listing, product_name, original_price, discounted_price_per_unit, target_quantity, min_threshold,
    expiry_date, terms_and_conditions, status, created_at.
-   These extra fields are used when the backend sends them, and hidden when it does not:
-   supplier_name, supplier_verified, unit (or base_unit_name), location, category, reserved_quantity, paid_quantity. */
+   The page also calls GET /api/marketplace/products/ and joins it to each offer by listing id, to add supplier_name,
+   unit (base_unit_name), location and category. These are used when present and hidden when not:
+   supplier_verified (not sent by the backend yet), reserved_quantity and paid_quantity (not sent yet; they hide the progress bar). */
 "use strict";
 
   const MARKET_CATS = [["all", "All offers"], ["feed", "Feed"], ["chicks", "Chicks"], ["vaccines", "Vaccines"], ["equipment", "Equipment"]];
@@ -33,6 +34,16 @@
     if (/vaccin|vial|antibiotic|drug|medicine|vitamin/.test(t)) return "vaccines";
     if (/drinker|feeder|cage|tray|crate|heater|equipment|incubator/.test(t)) return "equipment";
     return "other";
+  }
+
+  // The backend's product category (for example "FEED") to one of the page's categories. Unknown values return "".
+  function mkCatOf(c) {
+    const t = String(c || "").toLowerCase();
+    if (/feed/.test(t)) return "feed";
+    if (/chick|livestock|bird/.test(t)) return "chicks";
+    if (/vaccin|medic|drug|health/.test(t)) return "vaccines";
+    if (/equip|tool|machin/.test(t)) return "equipment";
+    return "";
   }
 
   function mkNorm(o) {
@@ -70,7 +81,19 @@
     // Offers already on screen stay visible while they refresh quietly; only a first load shows placeholders.
     if (!mkState.offers.length) { mkState.status = "loading"; paintMarket(); }
     try {
-      const rows = MK_DEMO ? (await new Promise((r) => setTimeout(r, 500)), MK_DEMO_OFFERS) : await AgroAPI.listMarketOffers();
+      let rows;
+      if (MK_DEMO) { await new Promise((r) => setTimeout(r, 500)); rows = MK_DEMO_OFFERS; }
+      else {
+        // An offer only knows its listing id. The products call says who sells it, in what unit and where.
+        // If it fails, the offers still show, just without those details.
+        const [offers, products] = await Promise.all([AgroAPI.listMarketOffers(), AgroAPI.listMarketProducts().catch(() => [])]);
+        const byListing = {};
+        products.forEach((p) => (p.listings || []).forEach((l) => { byListing[l.id] = { p: p, l: l }; }));
+        rows = offers.map((o) => {
+          const hit = byListing[o.listing];
+          return hit ? Object.assign({}, o, { supplier_name: hit.p.supplier_name, unit: hit.p.base_unit_name, location: hit.l.location, category: mkCatOf(hit.p.category) }) : o;
+        });
+      }
       mkState.offers = rows.map(mkNorm);
       mkState.status = "ready"; mkState.error = "";
     } catch (err) {

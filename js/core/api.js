@@ -1670,10 +1670,18 @@
     // --- Marketplace ---
     // Every open bulk offer (all pages). Farmers only read these.
     listMarketOffers: function () { return listAll("/api/marketplace/offers/"); },
+    // Products carry supplier_name, category, base_unit_name and a nested "listings" array (with location).
+    listMarketProducts: function () { return listAll("/api/marketplace/products/"); },
     // data = { offer_id, farm_id, quantity }. Joining is free and only creates a RESERVED order.
     joinGroupOrder: function (data) {
       return request("POST", "/api/group-orders/join/", { offer_id: toId(data.offer_id), farm_id: toId(data.farm_id), quantity: data.quantity });
     },
+    // --- Banking ---
+    listBankConnections: function (farmId) { return listAll("/api/banking/connections/?farm_id=" + encodeURIComponent(farmId)); },
+    // data = { farm_id, provider }. Returns { connection_id, auth_url }: send the farmer to auth_url.
+    connectBank: function (data) { return request("POST", "/api/banking/connect/", { farm_id: toId(data.farm_id), provider: data.provider }); },
+    listBankTransactions: function (connectionId) { return listAll("/api/banking/transactions/?connection_id=" + encodeURIComponent(connectionId)); },
+    revokeBankConnection: function (id) { return request("POST", "/api/banking/connections/" + encodeURIComponent(id) + "/revoke/", {}); },
     updateMemberRole: function (farmId, membershipId, role) {
       return request("PATCH", farmUrl("members", farmId) + encodeURIComponent(membershipId) + "/role/", { role: role });
     },
