@@ -53,6 +53,7 @@
       case "view-flock": openViewFlockModal(act.dataset.id, act); break;
       case "sell-flock": if (!allowed(canEdit("sales"))) break; openSellFlockModal(act.dataset.id, act); break;
       case "adjust-record": if (!allowed(canEdit(act.dataset.rtype))) break; openAdjustModal(act.dataset.rtype, act.dataset.id, act); break;
+      case "archive-record": if (!allowed(canEdit(act.dataset.rtype))) break; openArchiveConfirm(act.dataset.rtype, act.dataset.id, act); break;
       case "record-payment": if (!allowed(canEdit(act.dataset.rtype))) break; openPaymentModal(act.dataset.id, act.dataset.rtype, act); break;
       case "view-production": openViewProductionModal(act.dataset.id, act); break;
       case "view-activity": openViewActivityModal(act.dataset.id, act); break;
@@ -130,6 +131,15 @@
       case "switch-workspace": setWorkspace(act.dataset.ws); break;
       case "sp-retry": state.supplier.status = "idle"; loadSupplier(); break;
       case "sp-onboard": openSupplierOnboardModal(act); break;
+
+      /* ---------- Supplier: Products, Listings and Bulk Offers ---------- */
+      // These four actions come from the table pages built in js/views/supplier.js (spListPage).
+      // data-type is the form schema (sup_product, sup_listing or sup_offer); data-key is the list name.
+      case "sp-add": spAdd(act.dataset.type, act); break;
+      case "sp-edit": spEdit(act.dataset.type, act.dataset.id, act); break;
+      case "sp-delete": spDelete(act.dataset.type, act.dataset.id); break;
+      case "sp-reload": spReload(act.dataset.key); break;
+
       case "signout":
         (async () => {
           act.disabled = true;

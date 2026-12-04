@@ -1,4 +1,4 @@
-/* js/modals/adjustments.js - adjust record + adjustment history */
+/* js/modals/adjustments.js - adjust record + adjustment history + archive */
 "use strict";
 
   /* ---------- Adjustments and corrections (the pencil) ---------- */
@@ -12,8 +12,11 @@
       : `<p class="empty-line" style="padding:8px 0 0">No payments recorded yet.</p>`}`;
   }
   const adjustBtn = (type, id) => `<button class="btn ghost" type="button" data-action="adjust-record" data-rtype="${type}" data-id="${esc(id)}">${icon("edit", 15)}Adjust</button>`;
+  // NEW: Archive (soft-delete) button. Hidden for opening/historical records by the caller if needed.
+  const archiveBtn = (type, id) => `<button class="btn ghost danger" type="button" data-action="archive-record" data-rtype="${type}" data-id="${esc(id)}">${icon("trash", 15)}Archive</button>`;
 
   const ADJUST_REASONS = [["MISTAKE", "Mistake"], ["LOSS", "Loss"], ["DISCREPANCY", "Discrepancy"], ["THEFT", "Theft"], ["OTHER", "Other"]];
+  const RECEIPT_LABELS = { RECEIVED: "Received", ORDERED: "Ordered" };
 
   // ----- Smart Switch -----
   // MISTAKE (and OTHER) edit the original record, then write the adjustment log.
@@ -52,7 +55,7 @@
 
   // For each record type: the name the backend knows it by, and the fields a user may correct.
   // key = the field name sent to the backend, ui = where the current value lives on the row in this app,
-  // kind = int | decimal | money | text | select
+  // kind = int | decimal | money | text | select | date | status
   const ADJUST = {
     flock: { model: "Flock", fields: [
       { key: "current_count", ui: "current_count", label: "Current bird count", kind: "int" },
@@ -61,11 +64,14 @@
       { key: "status", ui: "status", label: "Flock status", kind: "select", options: ["Active", "Sold out", "Closed"] },
     ] },
     purchase: { model: "Purchase", fields: [
+      { key: "date", ui: "date", label: "Purchase date", kind: "date" },
       { key: "quantity", ui: "quantity", label: "Quantity", kind: "decimal" },
       { key: "unit_price", ui: "unit_cost", label: "Unit price", kind: "money" },
       { key: "total_amount", ui: "total_cost", label: "Total cost", kind: "money" },
+      { key: "receipt_status", ui: "status", label: "Receipt status", kind: "status" },
     ] },
     sales: { model: "Sale", fields: [
+      { key: "date", ui: "date", label: "Sale date", kind: "date" },
       { key: "quantity", ui: "quantity", label: "Quantity", kind: "decimal" },
       { key: "unit_price", ui: "price", label: "Unit price", kind: "money" },
       { key: "total_amount", ui: "total", label: "Total sale value", kind: "money" },
@@ -80,18 +86,27 @@
       { key: "notes", ui: "notes", label: "Notes", kind: "text" },
     ] },
     expense: { model: "Expense", fields: [
+      { key: "date", ui: "date", label: "Expense date", kind: "date" },
       { key: "amount", ui: "amount", label: "Amount", kind: "money" },
+      { key: "category", ui: "category", label: "Category", kind: "select", options: EXPENSE_CATEGORIES },
       { key: "notes", ui: "description", label: "Notes", kind: "text" },
     ] },
   };
   const adjShow = (sp, v) => {
     if (v == null || v === "") return "—";
-    return sp.kind === "money" ? fmtMoney(v) : sp.kind === "int" ? fmtInt(v) : sp.kind === "decimal" ? fmtQty(v) : String(v);
+    if (sp.kind === "money") return fmtMoney(v);
+    if (sp.kind === "int") return fmtInt(v);
+    if (sp.kind === "decimal") return fmtQty(v);
+    if (sp.kind === "date") return fmtDate(v);
+    if (sp.kind === "status") return RECEIPT_LABELS[String(v).toUpperCase()] || String(v);
+    return String(v);
   };
   const adjNew = (sp) => {
     const base = { name: "new_value", label: "New value", required: true };
     if (!sp) return { ...base, type: "text", placeholder: "Choose a field first" };
     if (sp.kind === "select") return { ...base, type: "select", placeholder: "Choose the new value", options: sp.options };
+    if (sp.kind === "status") return { ...base, type: "select", placeholder: "Choose the new status", options: [["RECEIVED", "Received"], ["ORDERED", "Ordered"]] };
+    if (sp.kind === "date") return { ...base, type: "date", placeholder: "Choose the corrected date" };
     if (sp.kind === "text") return { ...base, type: "text", placeholder: "Enter the corrected text" };
     return { ...base, type: "number", placeholder: "Enter the corrected value", min: 0, integer: sp.kind === "int", step: sp.kind === "int" ? undefined : "0.01" };
   };
@@ -241,19 +256,14 @@
       // The log entry is the same for every record type.
       const payload = {
         target_model: spec.model, target_id: rec.id, reason: v.reason, notes: v.notes,
-        changes: [{ field: sp.key, old_value: sp.kind === "text" || sp.kind === "select" ? (oldOf(sp) ?? "") : num(oldOf(sp)), new_value: v.new_value }],
+        changes: [{ field: sp.key, old_value: ["text", "select", "date", "status"].includes(sp.kind) ? String(oldOf(sp) ?? "") : num(oldOf(sp)), new_value: v.new_value }],
       };
       const btn = $("#save-btn"), errEl = $("#form-error");
       saving = true; btn.disabled = true; btn.textContent = "Saving…";
       try {
         if (isStock) {
           // Loss / Theft / Discrepancy: leave the original record untouched and move stock.
-          // The backend only moves the stock now; it does NOT write the history entry.
           await AgroAPI.recordStockAdjustment(state.farmId, stockBody);
-          // Then write the history entry. createAdjustment is used (not api.adjust) because it only
-          // writes the log; api.adjust may also edit the original record, which must stay untouched here.
-          // The stock has already moved at this point, so a failed log must not look like a failed save:
-          // the user would retry and the stock would be adjusted twice.
           let logSaved = true;
           try {
             await AgroAPI.createAdjustment(state.farmId, payload);
@@ -261,7 +271,6 @@
             logSaved = false;
             console.warn("Stock moved but the adjustment log failed:", logErr.status, logErr.data);
           }
-          // Reload the list so the Adjustment history shows the new entry without a page refresh.
           try {
             state.data.adjustment = await AgroAPI.listAdjustments(state.farmId);
           } catch (reloadErr) {
@@ -271,33 +280,25 @@
           toast(logSaved ? "Stock adjusted and adjustment saved." : "Stock adjusted, but the history entry could not be saved.");
         } else {
           // Mistake / Other: edit the original record. The backend reverses the old stock and applies the new one.
-          // Each update method checks everything before sending, so a refusal here means nothing was changed
-          // and no adjustment log is written.
-          if (type === "sales") {
-            await AgroAPI.updateSaleField(state.farmId, rec, sp.key, v.new_value);
-          } else if (type === "purchase") {
-            await AgroAPI.updatePurchaseField(state.farmId, rec, sp.key, v.new_value);
-          } else if (type === "production") {
+          if (type === "production") {
             await AgroAPI.updateProductionField(state.farmId, rec, sp.key, v.new_value);
+          } else {
+            // sales / purchase / expense -> generic field updater that also handles date, receipt_status, category
+            await AgroAPI.updateRecordField(state.farmId, type, rec, sp.key, v.new_value);
           }
-          // Then write the adjustment log, exactly as before, for every record type.
           await api.adjust(rec, sp, payload);
-          // The backend has changed the original record, but the app still holds the old row, so the table
-          // would show the old number until a page refresh. Reload that list and the adjustment list.
-          // The save has already succeeded, so a failed reload must not look like a failed save.
           try {
             if (type === "sales") state.data.sales = await AgroAPI.listSales(state.farmId);
             else if (type === "purchase") state.data.purchase = await AgroAPI.listPurchases(state.farmId);
+            else if (type === "expense") state.data.expense = await AgroAPI.listExpenses(state.farmId);
             else if (type === "production") state.data.production = await AgroAPI.listProduction(state.farmId);
-            if (type === "sales" || type === "purchase" || type === "production") {
-              state.data.adjustment = await AgroAPI.listAdjustments(state.farmId);
-            }
+            state.data.adjustment = await AgroAPI.listAdjustments(state.farmId);
           } catch (reloadErr) {
             console.warn("Could not reload after adjustment:", reloadErr.status, reloadErr.data);
           }
           closeModal();
           toast(type === "sales" ? "Sale updated and adjustment saved."
-            : type === "purchase" || type === "production" ? "Record updated and adjustment saved."
+            : type === "purchase" || type === "production" || type === "expense" ? "Record updated and adjustment saved."
             : "Adjustment saved.");
         }
         renderView();
@@ -319,4 +320,75 @@
 
     const firstEl = $("select", form);
     (firstEl || $(".close")).focus();
+  }
+
+  /* =====================================================================
+     ARCHIVE RECORD (soft-delete)
+     Hides the record from every list/stat/report and reverses stock if it
+     was applied. The row stays in the database and the audit trail.
+     ===================================================================== */
+  function openArchiveConfirm(type, id, trigger) {
+    const spec = ADJUST[type];
+    const rec = (state.data[type] || []).find((x) => String(x.id) === String(id));
+    if (!spec || !rec) return;
+    modalTrigger = trigger || document.activeElement;
+
+    // Build the "what will happen" list based on the record type + its current state.
+    const bullets = [];
+    bullets.push("The record will be hidden from all views, charts and reports.");
+    if (type === "purchase" && String(rec.status || "").toUpperCase() === "RECEIVED") {
+      bullets.push("Stock added by this purchase will be removed again (weighted average cost undone).");
+    }
+    if (type === "sales") {
+      bullets.push("Stock sold by this sale will be added back (weighted average cost restored).");
+    }
+    if (type === "expense") {
+      bullets.push("No stock is affected — expenses do not move inventory.");
+    }
+    bullets.push("An audit entry is kept, so the action is traceable.");
+
+    $("#modal-root").innerHTML = `
+      <div class="backdrop" id="backdrop">
+        <div class="modal center" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+          <button class="close" type="button" data-close aria-label="Close">${icon("x", 18)}</button>
+          <h2 id="modal-title">Archive this ${esc(spec.model.toLowerCase())}?</h2>
+          <p class="sub">This hides the record and reverses any stock it applied. It is not a hard delete — the history is kept.</p>
+          <div class="archive-warning" style="text-align:left;margin:14px 0">
+            <ul style="margin:0;padding-left:18px;line-height:1.7">${bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>
+          </div>
+          <p class="form-error" id="archive-error" role="alert"></p>
+          <div class="actions two">
+            <button class="btn ghost" type="button" id="archive-cancel">Cancel</button>
+            <button class="btn danger" type="button" id="archive-confirm" data-label="Archive">Archive</button>
+          </div>
+        </div>
+      </div>`;
+    document.body.style.overflow = "hidden";
+
+    const btn = $("#archive-confirm"), errEl = $("#archive-error");
+    $("#archive-cancel").addEventListener("click", closeModal);
+    btn.addEventListener("click", async () => {
+      if (saving) return;
+      saving = true; btn.disabled = true; btn.textContent = "Archiving…";
+      try {
+        await AgroAPI.archiveRecord(state.farmId, type, rec.id);
+        // Reload the affected list + the adjustment/audit list so the row disappears at once.
+        try {
+          if (type === "sales") state.data.sales = await AgroAPI.listSales(state.farmId);
+          else if (type === "purchase") state.data.purchase = await AgroAPI.listPurchases(state.farmId);
+          else if (type === "expense") state.data.expense = await AgroAPI.listExpenses(state.farmId);
+        } catch (reloadErr) {
+          console.warn("Could not reload after archive:", reloadErr.status, reloadErr.data);
+        }
+        closeModal();
+        toast("Record archived.");
+        renderView();
+      } catch (err) {
+        errEl.textContent = (err && err.message) || "We couldn't archive this record. Please try again.";
+        btn.disabled = false; btn.textContent = btn.dataset.label;
+      } finally {
+        saving = false;
+      }
+    });
+    $("#archive-cancel").focus();
   }

@@ -832,6 +832,10 @@
         status: v.status
       };
       if (v.age_at_arrival !== "" && v.age_at_arrival != null) body.age_at_arrival = Number(v.age_at_arrival);
+      // The backend creates the matching expense from the acquisition cost, so it must be sent.
+      if (v.acquisition_cost !== "" && v.acquisition_cost != null && Number(v.acquisition_cost) > 0) {
+        body.acquisition_cost = Number(v.acquisition_cost).toFixed(2);
+      }
       return body;
     }
     if (type === "production") {
@@ -964,15 +968,17 @@
       };
     }
     if (type === "expense") {
-      const notes = [v.description, v.supporting_note].map(function (t) { return String(t || "").trim(); }).filter(Boolean).join(" | ");
+      // The unified Expense form has a Description box and a Notes box; both go into the backend's "notes".
+      const notes = [v.description, v.notes, v.supporting_note].map(function (t) { return String(t || "").trim(); }).filter(Boolean).join(" | ");
       const payload = {
         event_date: v.date,
         amount: money(v.amount),
         notes: notes,
         category: v.category || "General",
         payment_details: v.payment_details,
-        // The form offers readable names; the backend wants CASH, BANK_TRANSFER, CARD or MOBILE_MONEY.
-        payment_method: ({ "cash": "CASH", "bank transfer": "BANK_TRANSFER", "card/pos": "CARD", "mobile money": "MOBILE_MONEY" })[String(v.payment_details || "").trim().toLowerCase()] || "CASH",
+        // The unified form sends the method code directly (CASH, BANK_TRANSFER, CARD, MOBILE_MONEY).
+        // Older callers send a readable name in payment_details, so that is mapped as a fallback.
+        payment_method: v.payment_method || ({ "cash": "CASH", "bank transfer": "BANK_TRANSFER", "card/pos": "CARD", "mobile money": "MOBILE_MONEY" })[String(v.payment_details || "").trim().toLowerCase()] || "CASH",
         // The backend works out the outstanding balance from amount and amount_paid.
         amount_paid: money(orZero(v.amount_paid)),
         reference: String(v.reference || "").trim() || undefined,
@@ -985,6 +991,55 @@
       return payload;
     }
     throw new Error("Unsupported record type for backend: " + type);
+  }
+
+  // Builds a Purchase payload from a stockable expense form, creating the inventory item
+  // on the fly if the typed name does not exist yet.
+  async function stockableExpenseBody(farmId, v, warnings) {
+    const itemName = String(v.item || "").trim();
+    if (!itemName) throw new ApiError(0, { item: ["Item name is required for stockable items."] });
+    const money = function (x) { return (Math.round(Number(x || 0) * 100) / 100).toFixed(2); };
+    const qty = n(v.quantity), unitCost = n(v.unit_cost);
+    if (!(qty > 0)) throw new ApiError(0, { quantity: ["Enter a quantity greater than zero."] });
+    if (!(unitCost > 0)) throw new ApiError(0, { unit_cost: ["Enter a unit cost greater than zero."] });
+
+    let items = await AgroAPI.listItems(farmId);
+    let item = items.find(function (i) { return String(i.name).trim().toLowerCase() === itemName.toLowerCase(); });
+    if (!item) {
+      const units = await AgroAPI.listUnits();
+      const typed = String(v.unit || "").trim().toLowerCase();
+      const unit = units.find(function (u) { return String(u.name).toLowerCase() === typed || String(u.abbreviation || "").toLowerCase() === typed; })
+        || units.find(function (u) { return /^(bag|kg|litre|piece|bottle|crate|tray)$/i.test(u.name); }) || units[0];
+      if (!unit) throw new ApiError(0, null, "No units exist on the server, so the new item could not be created.");
+      await AgroAPI.createItem(farmId, { name: itemName, category: guessItemCategory(itemName), base_unit: unit.id, is_stock_tracked: true });
+      items = await AgroAPI.listItems(farmId);
+      item = items.find(function (i) { return String(i.name).trim().toLowerCase() === itemName.toLowerCase(); });
+      if (!item) throw new ApiError(0, null, 'The new item "' + itemName + '" could not be created.');
+    }
+
+    return {
+      event_date: v.date,
+      party: String(v.supplier || "").trim() ? await supplierIdFor(farmId, v.supplier) : undefined,
+      receipt_status: String(v.receipt_status).toUpperCase() === "ORDERED" ? "ORDERED" : "RECEIVED",
+      amount_paid: money(v.amount_paid),
+      payment_method: v.payment_method || "CASH",
+      reference: String(v.reference || "").trim() || undefined,
+      notes: String(v.notes || "").trim(),
+      lines: [{ item: item.id, quantity: money(qty), unit: v.unit || "", unit_price: money(unitCost), total: money(qty * unitCost) }]
+    };
+  }
+
+  // Best-guess inventory category for a brand-new typed item name.
+  // NOTE: "SUPPLY" must be a valid category on your backend Item model. If it is not, change it
+  // to a valid one (for example "OTHER" or "EQUIPMENT"). A wrong code only stops a brand-new item
+  // from being auto-created (the user sees an error); existing items still work.
+  function guessItemCategory(name) {
+    const t = String(name).toLowerCase();
+    if (/feed|mash|starter|grower|finisher|pellet|crumble|grit/.test(t)) return "FEED";
+    if (/medic|vaccin|drug|antibiot|deworm|vitamin|coccidi|treat/.test(t)) return "MEDICINE";
+    if (/egg|crate|tray/.test(t)) return "EGG";
+    if (/hen|bird|chick|broiler|layer|pullet|cull|rooster/.test(t)) return "LIVESTOCK";
+    return "SUPPLY";
   }
 
   // UI record type -> key in FARM_ENDPOINTS
@@ -1130,8 +1185,54 @@
     listPurchases: async function (farmId) {
       return (await listAll(farmUrl("purchases", farmId))).map(normPurchase);
     },
+    // Unified Expense list: merges purchases (stockable items) and expenses (pure costs) into one list.
+    // Each row carries is_stockable plus _originalType / _originalData so Adjust and Archive still work.
     listExpenses: async function (farmId) {
-      return (await listAll(farmUrl("expenses", farmId))).map(normExpense);
+      // Fetch both endpoints in parallel
+      const [expensesRaw, purchasesRaw] = await Promise.all([
+        listAll(farmUrl("expenses", farmId)),
+        listAll(farmUrl("purchases", farmId))
+      ]);
+
+      // Normalize purchases to match the unified expense structure
+      const normalizedPurchases = purchasesRaw.map((p) => {
+        const normP = normPurchase(p);
+        return {
+          id: normP.id,
+          date: normP.date,
+          supplier: normP.supplier,
+          item: normP.item, // Identifies it as stockable
+          quantity: normP.quantity,
+          unit: normP.unit,
+          total_cost: normP.total_cost,
+          amount: normP.total_cost, // For stats compatibility
+          amount_paid: normP.amount_paid,
+          outstanding_balance: normP.outstanding_balance,
+          category: "Stockable Item",
+          description: normP.notes || "",
+          is_stockable: true, // Flag for the table
+          created_at: normP.created_at,
+          // Keep original data for adjustments/archiving
+          _originalType: 'purchase',
+          _originalData: normP
+        };
+      });
+
+      // Normalize expenses
+      const normalizedExpenses = expensesRaw.map((e) => {
+        const normE = normExpense(e);
+        return {
+          ...normE,
+          is_stockable: false,
+          _originalType: 'expense',
+          _originalData: normE
+        };
+      });
+
+      // Merge and sort by date (newest first)
+      return [...normalizedPurchases, ...normalizedExpenses].sort((a, b) => {
+        return new Date(b.date) - new Date(a.date);
+      });
     },
     // Lists used by the Sales and Purchase forms: customers and suppliers (parties) and items.
     listCustomers: async function (farmId) {
@@ -1252,14 +1353,24 @@
     // recorded cost"). They have already been shown with toast() once the record was saved; they are also
     // returned so the calling screen can show them its own way if it prefers.
     createRecord: async function (type, farmId, v) {
-      const key = RECORD_KEYS[type];
-      if (!key) throw new Error("Unsupported record type: " + type);
       if (isMock) {
         await wait(300);
         return { id: "m" + Date.now().toString(36), warnings: [] };
       }
 
       const warnings = [];
+
+      // Unified expense: a stockable item (is_stockable = "YES") is stored as a PURCHASE,
+      // so it hits inventory and the cost reports. A pure expense continues below as an expense.
+      if (type === "expense" && String(v.is_stockable).toUpperCase() === "YES") {
+        const purchaseBody = await stockableExpenseBody(farmId, v, warnings);
+        const pd = await request("POST", farmUrl("purchases", farmId), purchaseBody);
+        warnings.forEach(notifyWarning);
+        return { id: pd && pd.id, warnings: warnings };
+      }
+
+      const key = RECORD_KEYS[type];
+      if (!key) throw new Error("Unsupported record type: " + type);
       const body = await recordBody(type, farmId, v, warnings);
       const d = await request("POST", farmUrl(key, farmId), body);
       const rec = (d && (d.flock || d.activity || d.production || d)) || {};
@@ -1436,6 +1547,120 @@
       });
     },
 
+    // Archive a record (soft-delete). Reverses stock if needed.
+    // type: "purchase" | "sale" | "expense"
+    archiveRecord: async function (farmId, type, recordId) {
+      const endpoints = { purchase: 'purchases', sale: 'sales', expense: 'expenses' };
+      const endpoint = endpoints[type];
+      if (!endpoint) throw new Error('Unsupported archive type: ' + type);
+      return request('POST', farmUrl(endpoint, farmId) + encodeURIComponent(recordId) + '/archive/');
+    },
+
+    // Update a single field on a purchase, sale, or expense.
+    // fieldKey: "quantity" | "unit_price" | "total_amount" | "date" | "receipt_status"
+    updateRecordField: async function (farmId, type, rec, fieldKey, newValue) {
+      const lines = Array.isArray(rec.lines) ? rec.lines : [];
+      if (lines.length > 1) {
+        throw new ApiError(0, null, "This record has several lines, so it can't be adjusted here.");
+      }
+      const hasParty = rec.party != null && rec.party !== "";
+      if (!hasParty && !rec.customer && !rec.supplier) {
+        throw new ApiError(0, null, "This record has no party on file, so it can't be adjusted here.");
+      }
+      const line = lines[0] || {};
+      const value = fieldKey === 'date' ? newValue : Number(newValue);
+
+      if (type === 'purchase') {
+        let quantity = line.quantity != null ? line.quantity : rec.quantity;
+        let price = line.unit_price != null ? line.unit_price : rec.unit_cost;
+        let total = line.total != null ? line.total : rec.total_cost;
+
+        if (fieldKey === 'quantity') {
+          quantity = value;
+          total = quantity * price;
+        } else if (fieldKey === 'unit_price') {
+          price = value;
+          total = quantity * price;
+        } else if (fieldKey === 'total_amount') {
+          if (!quantity) throw new ApiError(0, null, "The quantity is zero, so the total can't be adjusted.");
+          total = value;
+          price = value / quantity;
+        } else if (fieldKey === 'date') {
+          // Just update the date, keep everything else
+        } else if (fieldKey === 'receipt_status') {
+          // Just update the status, keep everything else
+        } else {
+          throw new ApiError(0, null, "That field can't be adjusted on a purchase.");
+        }
+
+        const body = {
+          date: rec.date,
+          party_id: hasParty ? rec.party : undefined,
+          supplier: rec.supplier,
+          receipt_status: fieldKey === 'receipt_status' ? value : (String(rec.status || '').toUpperCase() === 'ORDERED' ? 'ORDERED' : 'RECEIVED'),
+          amount_paid: rec.amount_paid || 0,
+          payment_method: 'CASH',
+          stock_received: rec.notes || '',
+          item: line.item,
+          quantity: quantity,
+          unit: line.unit || rec.unit || '',
+          unit_cost: price,
+          total_cost: total
+        };
+        if (fieldKey === 'date') body.date = value;
+        return AgroAPI.updatePurchase(farmId, rec.id, body);
+
+      } else if (type === 'sale') {
+        let quantity = rec.quantity;
+        let price = line.unit_price != null ? line.unit_price : rec.price;
+
+        if (fieldKey === 'quantity') {
+          quantity = value;
+        } else if (fieldKey === 'unit_price') {
+          price = value;
+        } else if (fieldKey === 'total_amount') {
+          if (rec.discount_value > 0) throw new ApiError(0, null, "This sale has a discount. Adjust the quantity or unit price instead.");
+          if (!quantity) throw new ApiError(0, null, "The quantity is zero, so the total can't be adjusted.");
+          price = value / quantity;
+        } else if (fieldKey === 'date') {
+          // Just update the date
+        } else {
+          throw new ApiError(0, null, "That field can't be adjusted on a sale.");
+        }
+
+        const body = {
+          date: rec.date,
+          party_id: hasParty ? rec.party : undefined,
+          customer: rec.customer,
+          product: line.item,
+          quantity: quantity,
+          price: price,
+          unit: line.unit || rec.unit || '',
+          flock: line.flock,
+          discount_type: rec.discount_type || 'FIXED',
+          discount_value: rec.discount_value || 0,
+          amount_paid: rec.amount_paid || 0,
+          payment_method: 'CASH',
+          notes: rec.notes || ''
+        };
+        if (fieldKey === 'date') body.date = value;
+        return AgroAPI.updateSale(farmId, rec.id, body);
+
+      } else if (type === 'expense') {
+        if (fieldKey === 'amount') {
+          return request('PATCH', farmUrl('expenses', farmId) + encodeURIComponent(rec.id) + '/', { amount: value });
+        } else if (fieldKey === 'date') {
+          return request('PATCH', farmUrl('expenses', farmId) + encodeURIComponent(rec.id) + '/', { event_date: value });
+        } else if (fieldKey === 'category') {
+          return request('PATCH', farmUrl('expenses', farmId) + encodeURIComponent(rec.id) + '/', { category: value });
+        } else {
+          throw new ApiError(0, null, "That field can't be adjusted on an expense.");
+        }
+      }
+
+      throw new ApiError(0, null, "Unsupported record type for field update.");
+    },
+
     // Dashboard summary: financial totals, cash flow, operations, recent sales and expenses, low stock alerts.
     // days: how many days back to look (default 30). The numbers come back already parsed (see normDashboard).
     getDashboardStats: async function (farmId, days) {
@@ -1477,6 +1702,58 @@
       const ep = REPORT_ENDPOINTS[type];
       if (!ep) throw new Error("No report endpoints for record type: " + type);
       if (isMock) { await wait(300); return { stats: null, trend: [], breakdown: [], errors: {} }; }
+
+      // --- SPECIAL HANDLING FOR UNIFIED EXPENSE TAB ---
+      // The Expense tab shows purchases and expenses together, so its summary cards add up the stats
+      // of both endpoints. The chart and breakdown still come from the expenses endpoints.
+      if (type === 'expense') {
+        const q = reportQuery(range);
+
+        // Fetch stats from both endpoints
+        const [expStatsRes, purStatsRes] = await Promise.allSettled([
+          request("GET", farmUrl("expenses", farmId) + "stats/" + q),
+          request("GET", farmUrl("purchases", farmId) + "stats/" + q)
+        ]);
+
+        const expStats = expStatsRes.status === 'fulfilled' ? numDeep(expStatsRes.value) : null;
+        const purStats = purStatsRes.status === 'fulfilled' ? numDeep(purStatsRes.value) : null;
+
+        // Helpers to read a value safely
+        const getVal = (obj, key) => (obj && obj.summary && obj.summary[key] != null) ? Number(obj.summary[key]) : 0;
+        const getTrend = (obj, key) => (obj && obj.trends && obj.trends[key] != null) ? Number(obj.trends[key]) : 0;
+
+        // Merge stats for the summary cards
+        const mergedStats = {
+          summary: {
+            total_amount: getVal(expStats, 'total_amount') + getVal(purStats, 'total_amount'),
+            amount_paid: getVal(expStats, 'amount_paid') + getVal(purStats, 'amount_paid'),
+            outstanding: getVal(expStats, 'outstanding') + getVal(purStats, 'outstanding'),
+            transaction_count: getVal(expStats, 'transaction_count') + getVal(purStats, 'transaction_count'),
+          },
+          trends: {
+            amount: getTrend(expStats, 'amount'),
+            paid: getTrend(expStats, 'paid'),
+            outstanding: getTrend(expStats, 'outstanding'),
+            count: getTrend(expStats, 'count')
+          },
+          period: (expStats && expStats.period) || (purStats && purStats.period) || {}
+        };
+
+        // For the chart, use the expense trend (simpler than merging two time series)
+        const trendRes = await request("GET", farmUrl("expenses", farmId) + "trend/" + q).catch(() => null);
+        const trend = trendRes ? numDeep(unwrapList(trendRes)) : [];
+
+        const breakdownRes = await request("GET", farmUrl("expenses", farmId) + "by-category/" + q).catch(() => null);
+        const breakdown = breakdownRes ? numDeep(unwrapList(breakdownRes)) : [];
+
+        return {
+          stats: mergedStats,
+          trend: trend,
+          breakdown: breakdown,
+          errors: {}
+        };
+      }
+      // --- END EXPENSE HANDLING ---
 
       const base = farmUrl(ep.base, farmId);
       const q = reportQuery(range);            // dates only
@@ -1685,6 +1962,24 @@
     listMarketOffers: function () { return listAll("/api/marketplace/offers/"); },
     // Products carry supplier_name, category, base_unit_name and a nested "listings" array (with location).
     listMarketProducts: function () { return listAll("/api/marketplace/products/"); },
+
+    // --- Marketplace: supplier management (products, listings, bulk offers) ---
+    // NOTE: these paths are assumed. Check them against the marketplace app's urls.py in Django.
+    listSupplierProducts: function () { return listAll("/api/marketplace/supplier/products/"); },
+    createSupplierProduct: function (body) { return request("POST", "/api/marketplace/supplier/products/", body); },
+    updateSupplierProduct: function (id, body) { return request("PATCH", "/api/marketplace/supplier/products/" + encodeURIComponent(id) + "/", body); },
+    deleteSupplierProduct: function (id) { return request("DELETE", "/api/marketplace/supplier/products/" + encodeURIComponent(id) + "/"); },
+
+    listSupplierListings: function () { return listAll("/api/marketplace/supplier/listings/"); },
+    createSupplierListing: function (body) { return request("POST", "/api/marketplace/supplier/listings/", body); },
+    updateSupplierListing: function (id, body) { return request("PATCH", "/api/marketplace/supplier/listings/" + encodeURIComponent(id) + "/", body); },
+    deleteSupplierListing: function (id) { return request("DELETE", "/api/marketplace/supplier/listings/" + encodeURIComponent(id) + "/"); },
+
+    listSupplierOffers: function () { return listAll("/api/marketplace/supplier/offers/"); },
+    createSupplierOffer: function (body) { return request("POST", "/api/marketplace/supplier/offers/", body); },
+    updateSupplierOffer: function (id, body) { return request("PATCH", "/api/marketplace/supplier/offers/" + encodeURIComponent(id) + "/", body); },
+    deleteSupplierOffer: function (id) { return request("DELETE", "/api/marketplace/supplier/offers/" + encodeURIComponent(id) + "/"); },
+
     // --- AI Farm Adviser ---
     // data = { farm_id, message, conversation_id? }. Returns the assistant's message (content, sources_used, is_safe, messages_remaining).
     // A 429 means the monthly message limit is used up; its message is ready to show.

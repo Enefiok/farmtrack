@@ -15,6 +15,35 @@
 
   function optsOf(f) { return typeof f.options === "function" ? f.options() : f.options || []; }
 
+  // Money inputs hold thousands separators ("50,000"); every reader must strip the commas before parsing.
+  function numVal(s) { const x = Number(String(s == null ? "" : s).replace(/,/g, "")); return Number.isFinite(x) ? x : 0; }
+
+  // Reformat a money input with thousands separators while typing, keeping the caret in place.
+  function formatMoneyInput(el) {
+    const before = el.value.slice(0, el.selectionStart).replace(/,/g, "").length;
+    let cleaned = el.value.replace(/,/g, "").replace(/[^\d.]/g, "");
+    const p = cleaned.split("."); if (p.length > 2) cleaned = p[0] + "." + p.slice(1).join("");
+    const [i, d] = cleaned.split(".");
+    const iFmt = i ? i.replace(/\B(?=(\d{3})+(?!\d))/g, ",") : "";
+    el.value = d != null ? iFmt + "." + d : iFmt;
+    let seen = 0, pos = 0;
+    for (let k = 0; k < el.value.length; k++) if (el.value[k] !== ",") { seen++; if (seen === before) { pos = k + 1; break; } }
+    if (seen < before) pos = el.value.length;
+    try { el.setSelectionRange(pos, pos); } catch {}
+  }
+  // One document-level listener formats every money box (covers both the normal form and the multi-row flock form).
+  document.addEventListener("input", (e) => { if (e.target && e.target.classList && e.target.classList.contains("num-money")) formatMoneyInput(e.target); });
+
+  // Toggles the visibility of any field that declares a when(v) rule. This is what makes
+  // the "Is this a stockable item?" switch show/hide the right field groups live.
+  function applyWhenVisibility(form, s, v) {
+    s.fields.forEach((f) => {
+      if (!f.when) return;
+      const box = form.querySelector('[data-name="' + f.name + '"]');
+      if (box) box.hidden = !f.when(v);
+    });
+  }
+
   /* =====================================================================
      ZERO-COST GUARD
      A feed, medication or vaccination entry is only useful for the finances if the item has a cost.
@@ -73,6 +102,11 @@
     if (f.type === "textarea") return `<div class="control${f.short ? " short" : ""}"><textarea id="${id}" name="${f.name}" placeholder="${esc(f.placeholder || "")}"></textarea></div>`;
     if (f.type === "computed") return `<div class="control"><input id="${id}" name="${f.name}" class="ro" readonly tabindex="-1" aria-readonly="true"></div>`;
     if (f.type === "readonly") return `<div class="control"><input id="${id}" name="${f.name}" class="ro" readonly tabindex="-1" value="${esc(f.value ? f.value() : "")}"></div>`;
+    // Money fields are text boxes that format with thousands separators inside the box as the user types.
+    if (f.money) return `<div class="control"><input id="${id}" name="${f.name}" type="text" class="num-money" inputmode="decimal" min="${f.min ?? ""}" step="${f.step || "0.01"}" placeholder="${esc(f.placeholder || "")}" autocomplete="off"></div>`;
+    if (f.type === "number") {
+      return `<div class="control"><input id="${id}" name="${f.name}" type="number" inputmode="decimal" min="${f.min ?? ""}" step="${f.step || (f.integer ? 1 : "any")}" placeholder="${esc(f.placeholder || "")}" autocomplete="off"></div>`;
+    }
     const sugg = typeof f.suggest === "function" ? f.suggest() : f.suggest;
     const list = sugg ? `list="dl-${f.name}"` : "";
     const dl = sugg ? `<datalist id="dl-${f.name}">${sugg.map((o) => `<option value="${esc(o)}"></option>`).join("")}</datalist>` : "";
@@ -81,7 +115,7 @@
 
   function fieldHTML(f) {
     const r = f.reveal;
-    const reveal = r ? `<div class="reveal" id="r-${r.name}" hidden><div class="field"><label for="f-${r.name}">${esc(r.label)}</label><div class="control"><input id="f-${r.name}" name="${r.name}" type="number" inputmode="numeric" min="${r.min}" step="1" placeholder="${esc(r.placeholder)}"></div><p class="error" id="e-${r.name}" role="alert"></p></div></div>` : "";
+    const reveal = r ? `<div class="reveal" id="r-${r.name}" hidden><div class="field"><label for="f-${r.name}">${esc(r.label)}</label><div class="control"><input id="f-${r.name}" name="r-${r.name}" type="number" inputmode="numeric" min="${r.min}" step="1" placeholder="${esc(r.placeholder)}"></div><p class="error" id="e-${r.name}" role="alert"></p></div></div>` : "";
     return `<div class="field" data-name="${f.name}"><label for="f-${f.name}">${esc(f.label)}</label>${controlHTML(f)}<p class="error" id="e-${f.name}" role="alert"></p>${reveal}</div>`;
   }
 
@@ -126,6 +160,9 @@
       } else if (f.type === "date") {
         // Same look as the other date fields; starts empty because existing flocks arrived in the past
         ctl = `<div class="control date"><input id="${id}" data-f="${f.name}" type="date" max="${localISO(new Date())}">${icon("calendar", 18)}</div>`;
+      } else if (f.money) {
+        // Money cell (e.g. acquisition cost) formats with commas inside the box as the user types.
+        ctl = `<div class="control"><input id="${id}" data-f="${f.name}" type="text" class="num-money" inputmode="decimal" min="${f.min ?? 0}" step="0.01" placeholder="${esc(f.placeholder || "")}" autocomplete="off"></div>`;
       } else {
         ctl = `<div class="control"><input id="${id}" data-f="${f.name}" type="${f.type}" ${f.type === "number" ? `inputmode="numeric" min="${f.min}" step="1"` : ""} placeholder="${esc(f.placeholder || "")}" autocomplete="off"></div>`;
       }
@@ -179,7 +216,7 @@
       const v = {};
       rf.forEach((f) => {
         let val = $(`[data-f="${f.name}"]`, row).value.trim();
-        if (f.type === "number") val = val === "" ? "" : Number(val);
+        if (f.type === "number") val = val === "" ? "" : numVal(val);
         v[f.name] = val;
       });
       const errs = validate(v, { fields: rf });
@@ -372,6 +409,7 @@
   //   { farm_type, farm_type_label } chosen in step 1 of "Create farm"
   //   { title, extra, defaults } used by "Sell Birds": a custom title, values merged into what is saved
   //   (extra), and values filled into the form when it opens (defaults)
+  //   The supplier Edit buttons also use title, defaults and extra ({ __id }) to open a form in edit mode.
   function openModal(type, trigger, preset) {
     const base = SCHEMAS[type];
     let tabKey = base.tabs ? base.tabs[0].key : null;
@@ -413,12 +451,12 @@
       });
       allFields(s).forEach((f) => { if (f.default && field(form, f.name)) field(form, f.name).value = f.default; });
       $("#form-error").textContent = "";
-      refreshComputed(form, s);
+      refreshComputed(form, s); // also applies when() visibility, so the right field group shows on open
     }
     mountFields();
     if (base.rowFields) mountRows(base.rowFields); // "Add existing birds": one or more flock rows
 
-    // "Sell Birds": fill in the starting values (quantity, unit, item) and recalculate the totals
+    // "Sell Birds" and the supplier Edit buttons: fill in the starting values and recalculate the totals
     if (preset && preset.defaults) {
       Object.entries(preset.defaults).forEach(([n, val]) => {
         const el = field(form, n);
@@ -432,7 +470,11 @@
     syncUnits(form, cur()).then(() => mountDeductPreview(form, cur()));
 
     form.addEventListener("input", () => { refreshComputed(form, cur()); mountDeductPreview(form, cur()); });
-    form.addEventListener("change", () => { refreshComputed(form, cur()); mountDeductPreview(form, cur()); });
+    form.addEventListener("change", (e) => {
+      refreshComputed(form, cur()); // recalculates totals AND shows/hides when() fields (stockable toggle)
+      mountDeductPreview(form, cur());
+      if (e.target.name === "is_stockable") syncUnits(form, cur()).then(() => mountDeductPreview(form, cur()));
+    });
     // The item changed: refresh the Unit choices. Sales and Purchase use a dropdown (change event);
     // the feed form is a text box, so it also reacts while the user types or picks a suggestion.
     const watches = (name, byNameOnly) => [].concat(cur().unitFor || []).some((u) => u.item === name && (!byNameOnly || u.byName));
@@ -505,7 +547,8 @@
       const el = field(form, f.name);
       if (!el) return;
       let val = String(el.value).trim();
-      if (f.type === "number") val = val === "" ? "" : Number(val);
+      if (f.type === "number") val = val === "" ? "" : numVal(val);
+      if (f.type === "checkbox") val = el.checked;
       v[f.name] = val;
     });
     return v;
@@ -518,6 +561,7 @@
       if (f.type === "computed" && field(form, f.name)) field(form, f.name).value = f.fmt(calc[f.name] ?? 0);
       if (f.reveal) $("#r-" + f.reveal.name).hidden = !f.reveal.when(v);
     });
+    applyWhenVisibility(form, s, v);
   }
 
   // Shows or clears the error under a field. A Quantity + Unit row has two error lines in one .field,
@@ -577,6 +621,30 @@
     return String(v);
   }
 
+  /* =====================================================================
+     SAVED-RECORD VISIBILITY GUARD
+     The Records tabs filter by date (the "Date range" dropdown). If a user
+     saves a record whose event_date falls OUTSIDE the currently shown
+     window (e.g. a purchase dated last year while the view is on "Last 30
+     days"), the record is saved correctly but instantly filtered out, so it
+     looks like it vanished. This widens the tab's window to "All time" so the
+     just-saved record is always visible. Returns true when it widened.
+     Depends on the report engine in records.js (repOf / repBounds /
+     TAB_REPORT_CONFIG); guarded so a missing/older records.js never breaks a save.
+     ===================================================================== */
+  function ensureSavedRecordVisible(type, dateStr) {
+    if (!dateStr) return false;
+    if (typeof TAB_REPORT_CONFIG === "undefined" || !TAB_REPORT_CONFIG[type]) return false;
+    if (TAB_REPORT_CONFIG[type].dateRangeAffects === "none") return false; // flock tab has no date window
+    if (typeof repOf !== "function" || typeof repBounds !== "function") return false;
+    const s = repOf(type);
+    const b = repBounds(s);
+    const outside = (b.from && String(dateStr) < b.from) || (b.to && String(dateStr) > b.to);
+    if (!outside) return false;
+    s.preset = "all"; s.from = ""; s.to = ""; // drop to the full range; the next render refetches stats
+    return true;
+  }
+
   async function save(type, clean, s, btn, errEl) {
     if (saving) return;
     saving = true;
@@ -590,13 +658,55 @@
         location.hash = "#/dashboard";
       } else if (type === "opening") {
         await api.createOpening(clean);
+        // The opening endpoint only creates the flocks; it does not touch the finances. Log each
+        // flock's acquisition cost as a "Livestock Purchase" expense so Total Spend reflects it.
+        // Best-effort: a failed expense log must never undo the flock save the user just made.
+        try {
+          for (const rw of (clean.rows || [])) {
+            const c = numVal(rw.cost);
+            if (c > 0) {
+              await AgroAPI.createRecord("expense", state.farmId, {
+                date: rw.arrival_date || clean.date,
+                is_stockable: "NO",
+                category: "Livestock Purchase",
+                amount: c,
+                amount_paid: c,
+                payment_details: "Cash",
+                supplier: "",
+                description: "Flock " + (rw.identifier || "") + " acquisition",
+                supporting_note: "",
+                reference: "",
+                notes: ""
+              });
+            }
+          }
+          state.data.expense = await AgroAPI.listExpenses(state.farmId);
+        } catch (e) {
+          console.warn("Could not log flock acquisition expenses:", e);
+        }
         closeModal(); toast(s.saved); renderView();
+      } else if (type === "sup_product" || type === "sup_listing" || type === "sup_offer") {
+        // Supplier forms. __id is set by the Edit buttons (via preset.extra); it is not a backend field,
+        // so it is removed from the body. With an id the record is updated (PATCH), otherwise it is created.
+        // This branch must stay above the final else, or the generic api.create branch would catch these types.
+        const { __id, ...body } = clean;
+        const cfg = {
+          sup_product: { create: AgroAPI.createSupplierProduct, update: AgroAPI.updateSupplierProduct, reload: loadSupplierProducts },
+          sup_listing: { create: AgroAPI.createSupplierListing, update: AgroAPI.updateSupplierListing, reload: loadSupplierListings },
+          sup_offer:   { create: AgroAPI.createSupplierOffer,   update: AgroAPI.updateSupplierOffer,   reload: loadSupplierOffers },
+        }[type];
+        if (__id) await cfg.update(__id, body); else await cfg.create(body);
+        closeModal(); toast(s.saved);
+        cfg.reload().then(() => renderView());
       } else {
+        const recType = type === "sellbirds" ? "sales" : type;
         const payload = s.summary ? { ...clean, type: s.label, code: s.code, details: s.summary(clean) } : clean;
-        // "Sell Birds" is a normal sale (with the flock id on the line), so it goes to the sales endpoint.
         // api.create reloads every list afterwards, so the flock's new count and any "Sold out" status show at once.
-        await api.create(type === "sellbirds" ? "sales" : type, payload);
-        closeModal(); toast(s.saved); renderView();
+        // A stockable expense (is_stockable = "YES") is routed to a Purchase inside api.js, not here.
+        await api.create(recType, payload);
+        // Make sure the saved record is visible even if its date is outside the active range.
+        const widened = ensureSavedRecordVisible(recType, clean.date);
+        closeModal(); toast(widened ? "Saved. Showing all records so you can see this one." : s.saved); renderView();
       }
     } catch (err) {
       let msg = "We couldn't save this record. Please try again.";

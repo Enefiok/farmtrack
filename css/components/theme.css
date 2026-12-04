@@ -65,3 +65,11 @@
   :root:not([data-theme="light"]) .menu .menu-item.on .i,
   :root:not([data-theme="light"]) .menu .menu-add { color: var(--green); }
 }
+
+/* ---- NEW: Live number formatting & form toggle visibility ---- */
+/* Right-aligns money inputs so commas look natural (e.g. 50,000,000) */
+.num-money { text-align: right; }
+
+/* CRITICAL: Forces fields with the `when:` condition to actually disappear from the layout
+   when hidden, rather than leaving blank empty space in the grid. */
+.field[hidden] { display: none !important; }
