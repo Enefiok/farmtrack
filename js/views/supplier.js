@@ -9,7 +9,6 @@
   const spVerified = () => !!(spProfile() && spProfile().is_verified);
   const spName = () => (spProfile() && spProfile().business_name) || "Supplier business";
 
-  // One short status line, used under the business name in the sidebar.
   function spSubline() {
     const s = state.supplier, p = s.profile;
     if (s.status === "idle" || s.status === "loading") return "Checking…";
@@ -20,20 +19,17 @@
     if (p.onboarding_status === "REJECTED") return "Not approved";
     return "Under review";
   }
-  // The line under "My Supplier Business" in the workspace menu.
+
   function spMenuSub() {
     const p = spProfile();
     if (state.supplier.status === "ready" && !p) return "Set up your business";
     return p ? `${p.business_name} · ${spSubline()}` : spSubline();
   }
 
-  // Redraw the supplier screen, but only if the user is still on it.
   function spRefresh() {
     if (state.workspace === "supplier" && state.status === "ready") renderView();
   }
 
-  // Units are only needed by the Add Product form. They load lazily and NEVER block the page.
-  // If the call is slow or fails, the dropdown just shows "Loading units…" and the modal still opens.
   let spUnitsPromise = null;
   function spLoadUnits() {
     if (DEV) return Promise.resolve([]);
@@ -62,7 +58,6 @@
       } else {
         s.profile = await AgroAPI.getSupplierProfile();
       }
-      // FIX: Update properties instead of replacing the object, so spLoad's identity check still works
       s.status = "ready";
     } catch (err) {
       s.status = "error";
@@ -135,10 +130,6 @@
     return comingSoon(title);
   }
 
-  /* =====================================================================
-     SUPPLIER DATA: Products, Listings, Bulk Offers
-     Rows are kept on state.supplier (products / listings / offers) so the form dropdowns in schemas.js can read them.
-     ===================================================================== */
   const SP_RESOURCES = {
     products: {
       type: "sup_product", noun: "product",
@@ -166,7 +157,6 @@
   const spRows = (key) => state.supplier[key] || [];
   const spFind = (key, id) => spRows(key).find((r) => String(r.id) === String(id));
 
-  // Load status for one list: "idle", "loading", "ready" or "error".
   function spLoadState(key) {
     const s = state.supplier;
     s.loads = s.loads || {};
@@ -180,7 +170,7 @@
     load.status = "loading"; load.error = "";
     try {
       const rows = DEV ? [] : await SP_RESOURCES[key].list();
-      if (request !== load.request) return; // a newer request replaced this one
+      if (request !== load.request) return;
       s[key] = rows || [];
       load.status = "ready";
     } catch (err) {
@@ -188,11 +178,9 @@
       load.status = "error";
       load.error = (err && err.message) || "Please try again.";
     }
-    // FIX: Always refresh, don't check object identity (loadSupplier was replacing state.supplier)
     spRefresh();
   }
 
-  // Called while drawing a page. Only an "idle" list is fetched, so a redraw never starts another request.
   function spEnsure(...keys) {
     keys.forEach((key) => {
       const load = spLoadState(key);
@@ -202,7 +190,6 @@
     });
   }
 
-  // Await a dependency list (used by the modal dropdowns) without firing a duplicate request.
   function spEnsureReady(key) {
     const load = spLoadState(key);
     if (load.status === "ready") return Promise.resolve();
@@ -215,10 +202,8 @@
     spRefresh();
   }
 
-  /* ----- Add, edit, save, delete ----- */
   let spEditingId = null;
 
-  // Open the right modal, preloading only the data its dropdowns need (so the page never queues 4 calls).
   async function spOpenForm(type, record) {
     if (type === "sup_product") await spLoadUnits();
     else if (type === "sup_listing") await spEnsureReady("products");
@@ -236,7 +221,6 @@
     spOpenForm(type, record);
   }
 
-  // Called by the form's save handler. Creates a new record, or updates the one being edited.
   async function spSave(type, body) {
     const key = spKeyForType(type), api = SP_RESOURCES[key];
     try {
@@ -262,18 +246,17 @@
     }
   }
 
-  /* ----- Shared page layout ----- */
-  // Empty state is a real message box with the Add button INSIDE it (matches the farm Records page).
-  function spEmptyCard(type, addLabel, emptyText) {
+  function spEmptyCard(type, addLabel, emptyText, iconKey) {
+    const noun = addLabel.replace(/^Add /, "").replace(/^Create /, "").toLowerCase();
     return `<div class="state-card">
-      ${icon("inventory", 28)}
-      <h2>No ${esc(addLabel.replace("Add ", "").replace("Create ", "").toLowerCase())} yet</h2>
+      ${icon(iconKey || "inventory", 28)}
+      <h2>No ${esc(noun)} yet</h2>
       <p>${esc(emptyText)}</p>
       <button class="btn" type="button" data-action="sp-add" data-type="${type}">${icon("plus", 14)}${esc(addLabel)}</button>
     </div>`;
   }
 
-  function spListPage({ key, title, sub, addLabel, empty, columns }) {
+  function spListPage({ key, title, sub, addLabel, empty, columns, iconKey }) {
     const type = SP_RESOURCES[key].type, load = spLoadState(key), rows = spRows(key);
     const button = (action, id, label) => `<button class="btn ghost" type="button" data-action="${action}" data-type="${type}" data-id="${esc(String(id))}">${label}</button>`;
 
@@ -283,7 +266,7 @@
     } else if (!rows.length && load.status !== "ready") {
       body = spSkeleton();
     } else if (!rows.length) {
-      body = spEmptyCard(type, addLabel, empty);
+      body = spEmptyCard(type, addLabel, empty, iconKey);
     } else {
       body = `<div class="table-wrap"><table>
         <thead><tr>${columns.map((c) => `<th${c.num ? ' class="num"' : ""}>${esc(c.label)}</th>`).join("")}<th class="num">Actions</th></tr></thead>
@@ -294,8 +277,7 @@
       </table></div>`;
     }
 
-    // The top toolbar Add button is hidden when the empty card already shows one inside the box.
-    const toolbar = rows.length || load.status === "error"
+    const toolbar = rows.length
       ? `<div class="toolbar-actions" style="margin-bottom:16px"><button class="btn" type="button" data-action="sp-add" data-type="${type}">${icon("plus", 14)}${esc(addLabel)}</button></div>`
       : "";
 
@@ -312,9 +294,8 @@
 
   function spProductsPage() {
     spEnsure("products");
-    return spListPage({
-      key: "products", title: "Products", sub: "Define the products you want to sell",
-      addLabel: "Add Product", empty: "Add your first product to start selling.",
+    return spListPage({ key: "products", title: "Products", sub: "Define the products you want to sell",
+      addLabel: "Add Product", empty: "Add your first product to start selling.", iconKey: "inventory",
       columns: [
         { label: "Product Name", value: (p) => spText(p.name) },
         { label: "Category", value: (p) => spText(spTypeLabel(p.category)) },
@@ -324,12 +305,10 @@
     });
   }
 
-  // Only fetch the page's own list now. The "Product" dropdown data loads lazily when the modal opens.
   function spListingsPage() {
     spEnsure("listings");
-    return spListPage({
-      key: "listings", title: "Listings", sub: "Set price, stock, and availability for your products",
-      addLabel: "Add Listing", empty: "Create your first listing.",
+    return spListPage({ key: "listings", title: "Listings", sub: "Set price, stock, and availability for your products",
+      addLabel: "Add Listing", empty: "Create your first listing.", iconKey: "records",
       columns: [
         { label: "Product", value: (l) => spText(l.product_name) },
         { label: "Price", num: true, value: (l) => spMoney(l.price_per_unit) },
@@ -342,9 +321,8 @@
 
   function spOffersPage() {
     spEnsure("offers");
-    return spListPage({
-      key: "offers", title: "Bulk Offers", sub: "Offer discounts for bulk purchases",
-      addLabel: "Create Bulk Offer", empty: "Create your first bulk offer.",
+    return spListPage({ key: "offers", title: "Bulk Offers", sub: "Offer discounts for bulk purchases",
+      addLabel: "Create Bulk Offer", empty: "Create your first bulk offer.", iconKey: "market",
       columns: [
         { label: "Product", value: (o) => spText(o.product_name) },
         { label: "Target Qty", num: true, value: (o) => spText(o.target_quantity) },
@@ -357,10 +335,6 @@
     });
   }
 
-  /* =====================================================================
-     SUPPLIER ONBOARDING: POST /api/suppliers/onboard/
-     The business types below are what the form offers. If the backend uses different codes, change them here only.
-     ===================================================================== */
   const SP_BUSINESS_TYPES = [["FEED", "Feed"], ["CHICKS", "Chicks and hatchery"], ["VACCINES", "Vaccines and medicine"], ["EQUIPMENT", "Equipment"], ["OTHER", "Other"]];
 
   const SP_SCHEMA = { fields: [
@@ -430,7 +404,6 @@
         let profile;
         if (DEV) { await delay(500); profile = Object.assign({ id: 1, onboarding_status: "PENDING", rejection_reason: "", is_verified: false }, body); }
         else profile = await AgroAPI.onboardSupplier(body);
-        // FIX: Update properties instead of replacing the object
         state.supplier.status = "ready";
         state.supplier.profile = profile;
         state.supplier.error = "";
