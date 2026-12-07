@@ -59,7 +59,7 @@
       reserved: mkNum(o.reserved_quantity), paid: mkNum(o.paid_quantity), progress: mkNum(o.progress_percentage), location: o.location || "", cat: cat,
       expiry: exp && !isNaN(exp) ? exp : null, terms: o.terms_and_conditions || "",
       joined: mkNum(o.joined_count != null ? o.joined_count : o.participants_count != null ? o.participants_count : o.farmers_count != null ? o.farmers_count : o.members_count),
-      image: /^(https?:|\/)/.test(o.image || "") ? o.image : "",
+      image: (function (u) { return /^(https?:|\/)/.test(u) ? u : ""; })(o.product_image_url || o.image_url || o.image || ""),
     };
   }
 
@@ -74,7 +74,7 @@
     if (!p) return "";
     const a = p.images || p.product_images || [];
     const f = Array.isArray(a) ? a[0] : null;
-    return (f && typeof f === "object" ? (f.image || f.url || f.file) : f) || p.image || "";
+    return p.image_url || (f && typeof f === "object" ? (f.image_url || f.image || f.url || f.file) : f) || p.image || "";
   }
   // "25 kg bag" -> "bags", "chick" -> "chicks": the last word of the unit, in the plural.
   function mkUnitWord(u) {

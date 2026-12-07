@@ -1981,26 +1981,27 @@
     listMarketProducts: function () { return listAll("/api/marketplace/products/"); },
 
     // --- Marketplace: supplier management (products, listings, bulk offers) ---
-    // NOTE: these paths are assumed. Check them against the marketplace app's urls.py in Django.
+    // Paths follow the Phase 2 API doc. Create calls end in /create/; list, view, PATCH and DELETE use /{id}/.
     listSupplierProducts: function () { return listAll("/api/marketplace/supplier/products/"); },
-    // With images, the product is sent as multipart form data and the files go in the "images" field.
+    // The backend takes ONE image per product, in the "image" field, as multipart form data (not JSON).
+    // If several files are chosen, the first one is sent.
     createSupplierProduct: function (body, images) {
-      if (!images || !images.length) return request("POST", "/api/marketplace/supplier/products/", body);
+      if (!images || !images.length) return request("POST", "/api/marketplace/supplier/products/create/", body);
       const fd = new FormData();
       Object.keys(body).forEach(function (k) { if (body[k] !== "" && body[k] != null) fd.append(k, body[k]); });
-      images.forEach(function (f) { fd.append("images", f); });
-      return request("POST", "/api/marketplace/supplier/products/", fd);
+      fd.append("image", images[0]);
+      return request("POST", "/api/marketplace/supplier/products/create/", fd);
     },
     updateSupplierProduct: function (id, body) { return request("PATCH", "/api/marketplace/supplier/products/" + encodeURIComponent(id) + "/", body); },
     deleteSupplierProduct: function (id) { return request("DELETE", "/api/marketplace/supplier/products/" + encodeURIComponent(id) + "/"); },
 
     listSupplierListings: function () { return listAll("/api/marketplace/supplier/listings/"); },
-    createSupplierListing: function (body) { return request("POST", "/api/marketplace/supplier/listings/", body); },
+    createSupplierListing: function (body) { return request("POST", "/api/marketplace/supplier/listings/create/", body); },
     updateSupplierListing: function (id, body) { return request("PATCH", "/api/marketplace/supplier/listings/" + encodeURIComponent(id) + "/", body); },
     deleteSupplierListing: function (id) { return request("DELETE", "/api/marketplace/supplier/listings/" + encodeURIComponent(id) + "/"); },
 
     listSupplierOffers: function () { return listAll("/api/marketplace/supplier/offers/"); },
-    createSupplierOffer: function (body) { return request("POST", "/api/marketplace/supplier/offers/", body); },
+    createSupplierOffer: function (body) { return request("POST", "/api/marketplace/supplier/offers/create/", body); },
     updateSupplierOffer: function (id, body) { return request("PATCH", "/api/marketplace/supplier/offers/" + encodeURIComponent(id) + "/", body); },
     deleteSupplierOffer: function (id) { return request("DELETE", "/api/marketplace/supplier/offers/" + encodeURIComponent(id) + "/"); },
 
@@ -2035,6 +2036,32 @@
     joinGroupOrder: function (data) {
       return request("POST", "/api/group-orders/join/", { offer_id: toId(data.offer_id), farm_id: toId(data.farm_id), quantity: data.quantity });
     },
+    // --- Supplier dashboard and orders (approved suppliers only; others get 403) ---
+    // Returns { active_products, live_offers, total_units_reserved, pending_revenue, live_offers_list: [...] }.
+    supplierDashboard: function () { return request("GET", "/api/marketplace/supplier/dashboard/"); },
+    // Reservations made on this supplier's offers. offerId is optional.
+    listSupplierOrders: function (offerId) {
+      return listAll("/api/marketplace/supplier/orders/" + (offerId != null && offerId !== "" ? "?offer_id=" + encodeURIComponent(offerId) : ""));
+    },
+
+    // --- Group orders: a farmer's reservations ---
+    // status is optional: RESERVED, PAID, RECEIVED or CANCELLED.
+    listMyReservations: function (status) {
+      return listAll("/api/group-orders/my-reservations/" + (status ? "?status=" + encodeURIComponent(status) : ""));
+    },
+    // Payment is simulated on the backend for now: it returns { message, reservation_id, payment_reference, amount, status: "PAID" }.
+    payReservation: function (id) { return request("POST", "/api/group-orders/reservations/" + encodeURIComponent(id) + "/pay/", {}); },
+    // Only allowed while the reservation is still RESERVED (unpaid).
+    cancelReservation: function (id) { return request("POST", "/api/group-orders/reservations/" + encodeURIComponent(id) + "/cancel/", {}); },
+    getGroupOrder: function (id) { return request("GET", "/api/group-orders/" + encodeURIComponent(id) + "/"); },
+    // Supplier marks goods delivered. data = { quantity_delivered, notes? }.
+    receiveGroupOrder: function (id, data) { return request("POST", "/api/group-orders/" + encodeURIComponent(id) + "/receive/", data || {}); },
+
+    // --- Credit profile ---
+    // Returns { score (null for now), completeness_percentage, evidence: [{ category, status }] }.
+    // status is "Verified", "Self-reported" or "Missing".
+    getCreditProfile: function (farmId) { return request("GET", "/api/farms/" + encodeURIComponent(farmId) + "/credit/"); },
+
     // --- Banking ---
     listBankConnections: function (farmId) { return listAll("/api/banking/connections/?farm_id=" + encodeURIComponent(farmId)); },
     // data = { farm_id, provider }. Returns { connection_id, auth_url }: send the farmer to auth_url.
