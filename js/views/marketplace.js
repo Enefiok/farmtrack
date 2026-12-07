@@ -8,18 +8,18 @@
    The products call sends supplier_is_verified (boolean), which drives the Verified badge. */
 "use strict";
 
-  const MARKET_CATS = [["all", "All offers"], ["feed", "Feed"], ["chicks", "Chicks"], ["vaccines", "Vaccines"], ["equipment", "Equipment"]];
+  const MARKET_CATS = [["all", "All offers"], ["feed", "Feed"], ["chicks", "Chicks"], ["vaccines", "Vaccine"], ["equipment", "Equipment"]];
   const MARKET_CAT_ICON = { feed: "feedBag", chicks: "chick", vaccines: "syringe", equipment: "drinker", other: "market" };
   let MK_DEMO = new URLSearchParams(location.search).has("demo");
   const MK_DEMO_OFFERS = [
-    { id: 1, product_name: "Topfeed Layer Mash", supplier_name: "Premier Feed Mills", supplier_verified: true, original_price: "20000", discounted_price_per_unit: "18500", unit: "25 kg bag", target_quantity: "1000", min_threshold: "300", reserved_quantity: 620, paid_quantity: 410, location: "Abeokuta, Ogun", category: "feed", expiry_date: new Date(Date.now() + 2.5 * 864e5).toISOString(), terms_and_conditions: "Pay within 48 hours of the offer closing. Collect from the supplier\u2019s depot.", status: "OPEN" },
-    { id: 2, product_name: "Day-old ISA Brown Chicks", supplier_name: "Zartech Hatchery", supplier_verified: true, original_price: "1800", discounted_price_per_unit: "1600", unit: "chick", target_quantity: "500", min_threshold: "100", reserved_quantity: 350, paid_quantity: 200, location: "Ibadan, Oyo", category: "chicks", expiry_date: new Date(Date.now() + 1.5 * 864e5).toISOString(), terms_and_conditions: "", status: "OPEN" },
-    { id: 3, product_name: "Newcastle Disease Vaccine", supplier_name: "Kaduna Vet Supplies", supplier_verified: true, original_price: "5000", discounted_price_per_unit: "4500", unit: "100-dose vial", target_quantity: "100", min_threshold: "30", reserved_quantity: 60, paid_quantity: 35, location: "Chikun, Kaduna", category: "vaccines", expiry_date: new Date(Date.now() + 4.5 * 864e5).toISOString(), terms_and_conditions: "", status: "OPEN" },
-    { id: 4, product_name: "10-litre Poultry Drinker", supplier_name: "Ogun Farm Supplies", supplier_verified: true, original_price: "4200", discounted_price_per_unit: "3800", unit: "drinker", target_quantity: "100", min_threshold: "20", reserved_quantity: 42, paid_quantity: 20, location: "Sagamu, Ogun", category: "equipment", expiry_date: new Date(Date.now() + 3.5 * 864e5).toISOString(), terms_and_conditions: "", status: "OPEN" },
+    { id: 1, product_name: "Topfeed Layer Mash", supplier_name: "Premier Feed Mills", supplier_verified: true, original_price: "20000", discounted_price_per_unit: "18500", unit: "25 kg bag", target_quantity: "1000", min_threshold: "300", reserved_quantity: 620, joined_count: 24, paid_quantity: 410, location: "Abeokuta, Ogun", category: "feed", expiry_date: new Date(Date.now() + 2.5 * 864e5).toISOString(), terms_and_conditions: "Pay within 48 hours of the offer closing. Collect from the supplier\u2019s depot.", status: "OPEN" },
+    { id: 2, product_name: "Day-old ISA Brown Chicks", supplier_name: "Zartech Hatchery", supplier_verified: true, original_price: "1800", discounted_price_per_unit: "1600", unit: "chick", target_quantity: "500", min_threshold: "100", reserved_quantity: 350, joined_count: 18, paid_quantity: 200, location: "Ibadan, Oyo", category: "chicks", expiry_date: new Date(Date.now() + 1.5 * 864e5).toISOString(), terms_and_conditions: "", status: "OPEN" },
+    { id: 3, product_name: "Newcastle Disease Vaccine", supplier_name: "Kaduna Vet Supplies", supplier_verified: true, original_price: "5000", discounted_price_per_unit: "4500", unit: "100-dose vial", target_quantity: "100", min_threshold: "30", reserved_quantity: 60, joined_count: 9, paid_quantity: 35, location: "Chikun, Kaduna", category: "vaccines", expiry_date: new Date(Date.now() + 4.5 * 864e5).toISOString(), terms_and_conditions: "", status: "OPEN" },
+    { id: 4, product_name: "10-litre Poultry Drinker", supplier_name: "Ogun Farm Supplies", supplier_verified: true, original_price: "4200", discounted_price_per_unit: "3800", unit: "drinker", target_quantity: "100", min_threshold: "20", reserved_quantity: 42, joined_count: 7, paid_quantity: 20, location: "Sagamu, Ogun", category: "equipment", expiry_date: new Date(Date.now() + 3.5 * 864e5).toISOString(), terms_and_conditions: "", status: "OPEN" },
   ];
 
   // status: "idle" | "loading" | "ready" | "error"
-  const mkState = { cat: "all", query: "", status: "idle", offers: [], error: "" };
+  const mkState = { cat: "all", query: "", status: "idle", offers: [], error: "", tab: "browse", loc: "all", open: "", detail: "", otab: "active" };
 
   const mkNum = (v) => { const x = parseFloat(v); return Number.isFinite(x) ? x : null; };
   // The naira sign is written out so it shows the same on every device. Amounts here are always Nigerian Naira.
@@ -58,6 +58,8 @@
       unit: o.unit || o.base_unit_name || "", target: mkNum(o.target_quantity), min: mkNum(o.min_threshold),
       reserved: mkNum(o.reserved_quantity), paid: mkNum(o.paid_quantity), progress: mkNum(o.progress_percentage), location: o.location || "", cat: cat,
       expiry: exp && !isNaN(exp) ? exp : null, terms: o.terms_and_conditions || "",
+      joined: mkNum(o.joined_count != null ? o.joined_count : o.participants_count != null ? o.participants_count : o.farmers_count != null ? o.farmers_count : o.members_count),
+      image: /^(https?:|\/)/.test(o.image || "") ? o.image : "",
     };
   }
 
@@ -67,19 +69,33 @@
     return mkPct(o.reserved, o.target);
   }
 
+  // The product's first picture, if the products call sends one (a list of strings or of {image|url} objects).
+  function mkPickImage(p) {
+    if (!p) return "";
+    const a = p.images || p.product_images || [];
+    const f = Array.isArray(a) ? a[0] : null;
+    return (f && typeof f === "object" ? (f.image || f.url || f.file) : f) || p.image || "";
+  }
+  // "25 kg bag" -> "bags", "chick" -> "chicks": the last word of the unit, in the plural.
+  function mkUnitWord(u) {
+    const w = String(u || "").trim().split(/\s+/).pop().toLowerCase();
+    return !w ? "" : /s$/.test(w) ? w : w + "s";
+  }
+
   function mkDaysLeft(o) { return o.expiry ? Math.ceil((o.expiry - Date.now()) / 864e5) : null; }
   function mkClosesText(o) {
-    const d = mkDaysLeft(o);
-    if (d == null) return "";
-    if (d < 0) return "Closed";
-    if (d === 0) return "Closes today";
+    if (!o.expiry) return "";
+    const ms = o.expiry - Date.now();
+    if (ms < 0) return "Closed";
+    if (ms < 864e5) { const h = Math.max(1, Math.ceil(ms / 36e5)); return `Closes in ${h} hr${h === 1 ? "" : "s"}`; }
+    const d = Math.ceil(ms / 864e5);
     return d === 1 ? "Closes in 1 day" : `Closes in ${d} days`;
   }
 
   function mkFiltered() {
     const q = mkState.query.trim().toLowerCase();
     return mkState.offers.filter((o) =>
-      (mkState.cat === "all" || o.cat === mkState.cat) &&
+      (mkState.cat === "all" || o.cat === mkState.cat) && (mkState.loc === "all" || o.location === mkState.loc) &&
       (!q || `${o.title} ${o.supplier} ${o.location} ${o.cat}`.toLowerCase().includes(q)));
   }
 
@@ -98,7 +114,7 @@
         products.forEach((p) => (p.listings || []).forEach((l) => { byListing[l.id] = { p: p, l: l }; }));
         rows = offers.map((o) => {
           const hit = byListing[o.listing];
-          return hit ? Object.assign({}, o, { supplier_name: hit.p.supplier_name, supplier_is_verified: hit.p.supplier_is_verified, unit: hit.p.base_unit_name, location: hit.l.location, category: mkCatOf(hit.p.category) }) : o;
+          return hit ? Object.assign({}, o, { supplier_name: hit.p.supplier_name, supplier_is_verified: hit.p.supplier_is_verified, unit: hit.p.base_unit_name, location: hit.l.location, category: mkCatOf(hit.p.category), image: mkPickImage(hit.p) }) : o;
         });
       }
       mkState.offers = rows.map(mkNorm);
@@ -122,23 +138,29 @@
   }
 
   function mkCard(o) {
-    const hasBar = o.reserved != null && o.target > 0;
+    const ms = o.expiry ? o.expiry - Date.now() : null;
+    const closed = ms != null && ms < 0, urgent = ms != null && ms >= 0 && ms < 864e5;
     const closes = mkClosesText(o);
     const off = o.original ? Math.round((1 - o.price / o.original) * 100) : 0;
+    const hasBar = o.reserved != null && o.target > 0;
+    const left = mkLeft(o), word = mkUnitWord(o.unit), pct = mkProgress(o);
     return `<article class="mk-card">
-      <div class="mk-top">
-        <span class="mk-ico" aria-hidden="true">${icon(MARKET_CAT_ICON[o.cat], 32)}</span>
-        ${closes ? `<span class="mk-closes">${icon("clock", 14)}${esc(closes)}</span>` : ""}
+      <div class="mk-media">${o.image ? `<img src="${esc(o.image)}" alt="" loading="lazy">` : `<span class="mk-media-ico" aria-hidden="true">${icon(MARKET_CAT_ICON[o.cat], 40)}</span>`}
+        <span class="mk-badge">${closed ? "Closed" : "Open deal"}</span>${off > 0 ? `<span class="mk-save">Save ${off}%</span>` : ""}
       </div>
-      <h3>${esc(o.title)}</h3>
-      ${o.supplier ? `<div class="mk-supplier"><span>${esc(o.supplier)}</span>${o.verified ? `<span class="mk-verified">${icon("verified", 13)}Verified</span>` : ""}</div>` : ""}
-      <div class="mk-price"><b>${o.price != null ? mkMoney(o.price) : "Price on request"}</b>${o.unit ? `<span>/ ${esc(o.unit)}</span>` : ""}${o.original ? `<s>${mkMoney(o.original)}</s><em>${off}% off</em>` : ""}</div>
-      ${hasBar ? `<div class="mk-bar" role="img" aria-label="${mkProgress(o)}% reserved, ${mkQty(o.reserved)} of ${mkQty(o.target)}${o.paid != null ? `, ${mkQty(o.paid)} paid` : ""}"><i class="r" style="width:${mkProgress(o)}%"></i>${o.paid != null ? `<i class="p" style="width:${mkPct(o.paid, o.target)}%"></i>` : ""}</div>
-      <div class="mk-counts"><span>${mkProgress(o)}% reserved \u00b7 ${mkQty(o.reserved)} of ${mkQty(o.target)}</span>${o.paid != null ? `<span>${mkQty(o.paid)} paid</span>` : ""}</div>`
-      : `<div class="mk-counts mk-targets"><span>${o.target != null ? `Target ${mkQty(o.target)}` : ""}</span><span>${o.min != null ? `Minimum ${mkQty(o.min)}` : ""}</span></div>`}
-      <div class="mk-foot">
-        <span class="mk-loc">${o.location ? `${icon("pin", 15)}${esc(o.location)}` : ""}</span>
-        <button class="btn" type="button" data-action="view-offer" data-id="${esc(o.id)}">View offer${icon("arrowRight", 15)}</button>
+      <div class="mk-body">
+        <h3>${esc(o.title)}</h3>
+        ${o.supplier ? `<div class="mk-supplier"><span>${esc(o.supplier)}</span>${o.verified ? `<span class="mk-verified">${icon("verified", 13)}Verified</span>` : ""}</div>` : ""}
+        <div class="mk-price"><b>${o.price != null ? mkMoney(o.price) : "Price on request"}</b>${o.unit ? `<span>/ ${esc(o.unit)}</span>` : ""}${o.original ? `<s>${mkMoney(o.original)}</s>` : ""}</div>
+        ${hasBar ? `<div class="mk-counts"><span>${mkQty(o.reserved)} of ${mkQty(o.target)}${word ? " " + esc(word) : ""} reserved</span><span class="mk-pct">${pct}%</span></div>
+        <div class="mk-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="${pct}% reserved"><i class="p" style="width:${pct}%"></i></div>
+        <div class="mk-counts mk-left"><span class="mk-leftn">${left === 0 ? "Fully reserved" : `${mkQty(left)}${word ? " " + esc(word) : ""} left!`}</span>${o.joined != null ? `<span>${icon("users", 13)} ${mkQty(o.joined)} joined</span>` : ""}</div>`
+        : `<div class="mk-counts mk-targets"><span>${o.target != null ? `Target ${mkQty(o.target)}` : ""}</span><span>${o.min != null ? `Minimum ${mkQty(o.min)}` : ""}</span></div>`}
+        <div class="mk-foot">
+          <span class="mk-loc">${o.location ? `${icon("pin", 14)}${esc(o.location)}` : ""}</span>
+          ${closes ? `<span class="mk-when${urgent ? " low" : ""}">${icon("clock", 14)}${esc(closes)}</span>` : ""}
+        </div>
+        <button class="btn mk-join" type="button" data-action="view-offer" data-id="${esc(o.id)}">${closed ? "View deal" : "Join Deal"}${icon("arrowRight", 16)}</button>
       </div>
     </article>`;
   }
@@ -152,7 +174,7 @@
     if (mkState.status === "error") return mkMessage("help", "We could not load the offers", mkState.error, "Retry", "market-retry");
     if (!mkState.offers.length) return mkMessage("market", "No group offers right now", "New offers from verified suppliers will show up here. Check back soon.", "Refresh", "market-retry");
     const list = mkFiltered();
-    if (!list.length) return mkMessage("market", "No offers found", "Try another word, or choose a different category.", "Clear search", "market-clear");
+    if (!list.length) return `<div class="mk-empty">${icon("market", 28)}<h2>No offers found</h2><p>Try a different category or location.</p><button class="btn ghost" type="button" data-mk="clear-filters">Clear filters</button></div>`;
     return list.map(mkCard).join("");
   }
 
@@ -163,21 +185,37 @@
     return `${n} group offer${n === 1 ? "" : "s"}`;
   }
 
+  // The two dropdowns above the cards: category and location.
+  function mkDD(key, iconHTML, label, opts, cur) {
+    const open = mkState.open === key;
+    return `<div class="mk-dd"><button type="button" class="mk-dd-btn" data-mk="dd" data-dd="${key}" aria-haspopup="listbox" aria-expanded="${open}">${iconHTML}<span>${esc(label)}</span>${icon("chevronDown", 16)}</button>${open ? `<div class="mk-dd-menu" role="listbox">${opts.map(([v, l]) => `<button type="button" role="option" class="mk-dd-opt" data-mk="dd-pick" data-dd="${key}" data-v="${esc(v)}" aria-selected="${v === cur}">${esc(l)}</button>`).join("")}</div>` : ""}</div>`;
+  }
+  function mkFiltersHTML() {
+    const locs = [...new Set(mkState.offers.map((o) => o.location).filter(Boolean))].sort();
+    const catLabel = (MARKET_CATS.find((c) => c[0] === mkState.cat) || MARKET_CATS[0])[1];
+    return mkDD("cat", "", catLabel, MARKET_CATS, mkState.cat) +
+      mkDD("loc", icon("pin", 15), mkState.loc === "all" ? "All locations" : mkState.loc, [["all", "All locations"]].concat(locs.map((l) => [l, l])), mkState.loc);
+  }
+
   function marketplaceView() {
-    const chips = MARKET_CATS.map(([k, l]) =>
-      `<button type="button" class="mk-chip" data-action="market-cat" data-cat="${k}" aria-pressed="${mkState.cat === k}">${esc(l)}</button>`).join("");
     setTimeout(loadMarket, 0); // fetch after the page is on screen
     return `<section class="mk">
       <div class="mk-head">
-        <p class="mk-eyebrow">Grow your farm</p>
         <h1>Marketplace</h1>
         <p class="mk-sub">Good inputs. Better prices. Buy together with farmers near you.</p>
       </div>
-      <label class="mk-search">${icon("search", 18)}<input id="mk-search" type="search" placeholder="Search feed, chicks, vaccines or a location..." aria-label="Search the marketplace" autocomplete="off" value="${esc(mkState.query)}"></label>
-      <div class="mk-chips" role="group" aria-label="Category">${chips}</div>
-      <div class="mk-meta"><span id="mk-count">${mkCountText()}</span><span>Prices in Nigerian Naira</span></div>
-      <div class="mk-grid" id="mk-grid" aria-busy="${mkState.status === "loading"}">${mkGridHTML()}</div>
-      <p class="mk-note">A reservation is not a payment. A verified payment does not confirm goods were received.</p>
+      <div class="mk-tabs" role="tablist" aria-label="Marketplace sections">
+        <button type="button" class="mk-tab" role="tab" data-mk="tab" data-tab="browse" aria-selected="${mkState.tab === "browse"}">Marketplace</button>
+        <button type="button" class="mk-tab" role="tab" data-mk="tab" data-tab="orders" aria-selected="${mkState.tab === "orders"}">My Group Orders</button>
+      </div>
+      <div id="mk-browse"${mkState.tab === "browse" ? "" : " hidden"}>
+        <div id="mk-list"${mkState.detail ? " hidden" : ""}>
+          <div class="mk-filters" id="mk-filters">${mkFiltersHTML()}</div>
+          <div class="mk-grid" id="mk-grid" aria-busy="${mkState.status === "loading"}">${mkGridHTML()}</div>
+        </div>
+        <div id="mk-detail"${mkState.detail ? "" : " hidden"}>${mkDetailHTML()}</div>
+      </div>
+      <div id="mk-orders"${mkState.tab === "orders" ? "" : " hidden"}>${mkOrdersHTML()}</div>
     </section>`;
   }
 
@@ -185,9 +223,104 @@
   function paintMarket() {
     const g = $("#mk-grid"); if (!g) return;
     g.innerHTML = mkGridHTML();
+    if (mkState.tab === "orders") mkPaintOrders();
     g.setAttribute("aria-busy", String(mkState.status === "loading"));
-    $("#mk-count").textContent = mkCountText();
-    $$(".mk-chip").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cat === mkState.cat)));
+    const f = $("#mk-filters"); if (f) f.innerHTML = mkFiltersHTML();
+    mkPaintDetail();
+  }
+
+  // ---- Offer page: opens in place of the list when a farmer taps "Join Deal" ----
+  function mkCountdown(o) {
+    if (!o.expiry) return "";
+    const ms = o.expiry - Date.now();
+    if (ms <= 0) return "Closed";
+    const d = Math.floor(ms / 864e5), h = Math.floor((ms % 864e5) / 36e5), m = Math.floor((ms % 36e5) / 6e4);
+    const parts = [];
+    if (d) parts.push(`${d} ${d === 1 ? "day" : "days"}`);
+    if (d || h) parts.push(`${h} ${h === 1 ? "hr" : "hrs"}`);
+    parts.push(`${m} ${m === 1 ? "min" : "mins"}`);
+    return "Closes in " + parts.join(" ");
+  }
+  function mkDetailOffer() { return mkState.detail ? mkState.offers.find((x) => String(x.id) === String(mkState.detail)) : null; }
+
+  function mkDetailHTML() {
+    const o = mkDetailOffer(); if (!o) return "";
+    const word = mkUnitWord(o.unit), left = mkLeft(o), pct = mkProgress(o);
+    const closed = o.expiry && o.expiry - Date.now() <= 0, full = left === 0;
+    const perSave = o.original && o.price != null ? o.original - o.price : 0;
+    const qty = left != null ? Math.min(1, left) : 1;
+    const media = o.image ? `<img src="${esc(o.image)}" alt="${esc(o.title)}">` : `<span class="mk-dmedia-ico" aria-hidden="true">${icon(MARKET_CAT_ICON[o.cat], 72)}</span>`;
+    const progress = o.reserved != null && o.target > 0 ? `
+        <div class="mk-dprog">
+          <p class="mk-dprog-n"><b>${esc(mkQty(o.reserved))}</b>/${esc(mkQty(o.target))}${word ? " " + esc(word) : ""} reserved</p>
+          <div class="mk-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="${pct}% reserved"><i class="p" style="width:${pct}%"></i></div>
+          ${o.min != null ? `<p class="mk-dunlock">${o.reserved >= o.min ? "Deal unlocked" : `Deal unlocks at ${esc(mkQty(o.min))}${word ? " " + esc(word) : ""}`}</p>` : ""}
+          ${o.joined != null ? `<p class="mk-djoined"><span class="mk-dots" aria-hidden="true"><i></i><i></i><i></i></span>${esc(mkQty(o.joined))} farmers have joined</p>` : ""}
+          ${o.expiry ? `<div class="mk-dclose">${icon("clock", 18)}<span id="mk-countdown">${esc(mkCountdown(o))}</span></div>` : ""}
+        </div>` : (o.expiry ? `<div class="mk-dprog"><div class="mk-dclose mk-dclose-solo">${icon("clock", 18)}<span id="mk-countdown">${esc(mkCountdown(o))}</span></div></div>` : "");
+    const form = closed ? `<p class="mk-closed">This offer has closed.</p>`
+      : full ? `<p class="mk-closed">This offer is fully reserved.</p>`
+      : o.price == null ? `<p class="mk-closed">Price on request. Contact the supplier to join this deal.</p>`
+      : `<form id="offer-form" class="mk-dform" data-id="${esc(o.id)}" novalidate>
+          <div class="field" data-name="quantity">
+            <label for="mk-qty">How many ${esc(word || "units")} would you like?</label>
+            <div class="mk-qtybox"><button type="button" data-mk="qty-minus" aria-label="Reduce quantity">\u2212</button><input id="mk-qty" name="quantity" type="number" inputmode="decimal" min="0" step="any" value="${qty}" autocomplete="off" aria-label="Quantity"><button type="button" data-mk="qty-plus" aria-label="Increase quantity">+</button>${word ? `<span class="mk-qtyunit">${esc(word)}</span>` : ""}</div>
+            <p class="error" id="mk-qty-err" role="alert"></p>
+          </div>
+          <div class="mk-dsum"><div class="mk-dsum-row"><span id="mk-sum-line"></span><b id="mk-total"></b></div>${perSave > 0 ? `<p id="mk-sum-save" class="mk-dsum-save"></p>` : ""}</div>
+          <p class="form-error" id="mk-join-err" role="alert" hidden></p>
+          <button class="btn mk-dreserve" type="submit" id="mk-join-btn">Reserve My Quantity</button>
+        </form>`;
+    return `<button type="button" class="mk-back" data-mk="back">\u2190 Back to offers</button>
+      <div class="mk-dgrid">
+        <div class="mk-dleft">
+          <div class="mk-dmedia">${media}</div>
+          <div class="mk-trust">${icon("verified", 18)}<div><b>Buy together with confidence</b><p>Verified suppliers. Transparent progress. No payment until your group reaches its minimum.</p></div></div>
+        </div>
+        <div class="mk-dpanel">
+          <h2>${esc(o.title)}</h2>
+          ${o.supplier ? `<div class="mk-supplier"><span>${esc(o.supplier)}</span>${o.verified ? `<span class="mk-verified">${icon("verified", 13)}Verified</span>` : ""}</div>` : ""}
+          ${o.location ? `<p class="mk-dloc">${icon("pin", 15)}Pickup location: ${esc(o.location)}</p>` : ""}
+          <p class="mk-dnote">Reservations open now, until the deal countdown ends.</p>
+          ${progress}
+          <div class="mk-dprice"><b>${o.price != null ? mkMoney(o.price) : "Price on request"}</b>${o.unit ? `<span>/ ${esc(o.unit)}</span>` : ""}${o.original ? `<s>${mkMoney(o.original)}</s>` : ""}</div>
+          ${perSave > 0 ? `<p class="mk-dsave">You save ${mkMoney(perSave)} per ${esc(String(o.unit || "unit").trim().split(/\s+/).pop().toLowerCase())}</p>` : ""}
+          ${o.terms ? `<details class="mk-dterms"><summary>Terms and conditions</summary><p>${esc(o.terms)}</p></details>` : ""}
+          ${form}
+          <p class="mk-note">A reservation is not a payment. A verified payment does not confirm goods were received.</p>
+        </div>
+      </div>`;
+  }
+
+  function mkPaintDetail() {
+    const box = $("#mk-detail"), list = $("#mk-list"); if (!box || !list) return;
+    const o = mkDetailOffer();
+    if (mkState.detail && !o && mkState.status === "ready") mkState.detail = ""; // the offer is gone after a refresh
+    const typed = $("#mk-qty") ? $("#mk-qty").value : null;
+    const focused = document.activeElement && document.activeElement.id === "mk-qty";
+    box.hidden = !mkState.detail; list.hidden = !!mkState.detail;
+    box.innerHTML = mkState.detail ? mkDetailHTML() : "";
+    const q = $("#mk-qty"); if (q && typed != null) { q.value = typed; if (focused) q.focus(); }
+    mkUpdateTotal();
+  }
+
+  let mkTimer = 0;
+  function mkTick() {
+    const el = $("#mk-countdown"), o = mkDetailOffer();
+    if (!el || !o) { clearInterval(mkTimer); mkTimer = 0; return; }
+    el.textContent = mkCountdown(o);
+  }
+  function mkOpenDetail(id) {
+    if (!mkState.offers.some((x) => String(x.id) === String(id))) return;
+    mkState.detail = String(id); mkState.open = "";
+    if (mkState.tab !== "browse") mkSetTab("browse");
+    mkPaintDetail();
+    clearInterval(mkTimer); mkTimer = setInterval(mkTick, 30000);
+    const v = $("#view"); if (v) v.scrollTop = 0; window.scrollTo(0, 0);
+  }
+  function mkCloseDetail() {
+    mkState.detail = ""; clearInterval(mkTimer); mkTimer = 0;
+    mkPaintDetail();
   }
 
   function openOfferModal(id, trigger) {
@@ -229,9 +362,10 @@
     return `<form id="offer-form" data-id="${esc(o.id)}" novalidate>
       <div class="field" data-name="quantity">
         <label for="mk-qty">Quantity to reserve${o.unit ? ` (${esc(o.unit)})` : ""}</label>
-        <div class="control"><input id="mk-qty" name="quantity" type="number" inputmode="decimal" min="0" step="any" placeholder="e.g. 50" autocomplete="off"></div>
+        <div class="mk-stepper"><button type="button" data-mk="qty-minus" aria-label="Reduce quantity">\u2212</button><div class="control"><input id="mk-qty" name="quantity" type="number" inputmode="decimal" min="0" step="any" placeholder="e.g. 50" autocomplete="off"></div><button type="button" data-mk="qty-plus" aria-label="Increase quantity">+</button></div>
         <p class="error" id="mk-qty-err" role="alert"></p>
       </div>
+      ${o.price != null ? `<div class="mk-total"><span>Total</span><b id="mk-total">${mkMoney(0)}</b></div>` : ""}
       <p class="mk-hint">Reserving is free and is not a payment.${left != null ? ` ${mkQty(left)} still available.` : ""}</p>
       <p class="form-error" id="mk-join-err" role="alert" hidden></p>
       <div class="actions"><button class="btn ghost" type="button" data-close>Cancel</button><button class="btn" type="submit" id="mk-join-btn">Reserve</button></div>
@@ -239,6 +373,137 @@
   }
 
   const mkLeft = (o) => (o.reserved != null && o.target != null ? Math.max(0, o.target - o.reserved) : null);
+
+  // Success window shown after a reservation: how many were reserved and how full the group is now.
+  function mkShowReserved(o, qty, reserved) {
+    const unit = mkUnitWord(o.unit) ? ` ${esc(mkUnitWord(o.unit))}` : "";
+    const pct = o.target ? Math.min(100, Math.round((reserved / o.target) * 100)) : 0;
+    $("#modal-root").innerHTML = `
+      <div class="backdrop" id="backdrop">
+        <div class="modal mk-modal mk-done" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+          <button class="close" type="button" data-close aria-label="Close">${icon("x", 18)}</button>
+          <span class="mk-done-ico" aria-hidden="true">${icon("check", 18)}</span>
+          <h2 id="modal-title">You\u2019re in! ${esc(mkQty(qty))}${unit} reserved</h2>
+          <p class="mk-done-sub">Your place in this group is saved on this device. You\u2019ll only pay once the group reaches its minimum.</p>
+          ${o.target ? `<div class="mk-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${o.target}" aria-valuenow="${reserved}"><i class="p" style="width:${pct}%"></i></div>
+          <p class="mk-done-count">${esc(mkQty(reserved))}/${esc(mkQty(o.target))}${unit} reserved</p>` : ""}
+          <button class="btn mk-done-btn" type="button" data-mk="view-reservation">View My Reservation</button>
+        </div>
+      </div>`;
+    document.body.style.overflow = "hidden";
+    const b = $(".mk-done-btn"); if (b) b.focus();
+  }
+
+  // "View My Reservation": closes the window. Point this at your My Group Orders page when it exists.
+  // payNow: point this at the payment flow when the API has one (there is no pay endpoint for group orders yet).
+  const MK_HOOKS = { viewReservation: () => mkSetTab("orders"), payNow: () => toast("Payment for group orders is coming soon.") };
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest('[data-mk="view-reservation"]')) return;
+    closeModal();
+    if (MK_HOOKS.viewReservation) MK_HOOKS.viewReservation();
+  });
+
+  // ---- My Group Orders: reservations are kept on this device (the API has no "list my orders" call yet) ----
+  const MK_STORE = "agroflow_reservations";
+  const MK_DEMO_ORDERS = [
+    { id: 9001, offerId: 1, title: "Layer Mash 25kg", unit: "25 kg bag", qty: 50, price: 7500, status: "RESERVED", at: new Date().toISOString() },
+    { id: 9002, offerId: 1, title: "Layer Mash 25kg", unit: "25 kg bag", qty: 50, price: 7500, status: "RESERVED", at: new Date().toISOString() },
+  ];
+  function mkLoadReservations() {
+    if (MK_DEMO && !localStorage.getItem(MK_STORE)) return MK_DEMO_ORDERS;
+    try { const a = JSON.parse(localStorage.getItem(MK_STORE) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+  }
+  function mkSaveReservation(o, qty) {
+    const list = mkLoadReservations();
+    list.unshift({ id: Date.now(), offerId: o.id, title: o.title, supplier: o.supplier, unit: o.unit, qty: qty, price: o.price, at: new Date().toISOString() });
+    try { localStorage.setItem(MK_STORE, JSON.stringify(list.slice(0, 100))); } catch (e) { /* storage full or blocked: the reservation is still on the server */ }
+    mkPaintOrders();
+  }
+  // Which sub-tab an order belongs to. Orders saved before statuses existed count as RESERVED (active).
+  const MK_ORDER_TABS = [["active", "Active"], ["completed", "Completed"], ["cancelled", "Cancelled"]];
+  function mkOrderGroup(r) {
+    const st = String(r.status || "RESERVED").toUpperCase();
+    if (/CANCEL|REFUND|EXPIRED/.test(st)) return "cancelled";
+    if (/PAID|COMPLETE|DELIVER|RECEIVED/.test(st)) return "completed";
+    return "active";
+  }
+  function mkOrderCard(r) {
+    const o = mkState.offers.find((x) => String(x.id) === String(r.offerId)) || null;
+    const group = mkOrderGroup(r), word = mkUnitWord(r.unit || (o && o.unit));
+    const total = r.price != null ? mkMoney(r.price * r.qty) : "";
+    const tag = group === "completed" ? "PAID" : group === "cancelled" ? "CANCELLED" : "RESERVED";
+    const img = o && o.image ? `<img src="${esc(o.image)}" alt="" loading="lazy">` : `<span class="mk-order-ico" aria-hidden="true">${icon(MARKET_CAT_ICON[(o && o.cat) || mkGuessCat(r.title)] || "market", 32)}</span>`;
+    let progress = "";
+    if (o && o.reserved != null && o.target > 0) {
+      const pct = mkProgress(o), met = o.min != null ? o.reserved >= o.min : o.reserved >= o.target;
+      progress = `<div class="mk-order-prog"><div class="mk-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="${pct}% reserved"><i class="p" style="width:${pct}%"></i></div>
+        <p>${esc(mkQty(o.reserved))}/${esc(mkQty(o.target))}${word ? " " + esc(word) : ""} reserved${group === "active" ? ` \u00b7 ${met ? "Threshold met" : `Unlocks at ${esc(mkQty(o.min))}`}` : ""}</p></div>`;
+    }
+    const met = o && o.reserved != null && (o.min != null ? o.reserved >= o.min : true);
+    const action = group !== "active" ? "" : met
+      ? `<button class="btn mk-order-pay" type="button" data-mk="pay-now" data-id="${esc(r.id)}">Pay now</button>`
+      : `<button class="btn mk-order-pay" type="button" disabled title="You can pay once the group reaches its minimum">Pay now</button>`;
+    return `<article class="mk-order">
+      <div class="mk-order-media">${img}</div>
+      <div class="mk-order-main">
+        <h3>${esc(r.title)}</h3>
+        <p class="mk-order-line">${esc(mkQty(r.qty))}${word ? " " + esc(word) : ""}${total ? " \u00b7 " + esc(total) : ""}</p>
+        <span class="mk-order-tag mk-tag-${group}">${tag}</span>
+        ${progress}
+      </div>
+      ${action}
+    </article>`;
+  }
+  function mkOrdersHTML() {
+    const all = mkLoadReservations();
+    const tabs = `<div class="mk-otabs" role="tablist" aria-label="Order status">${MK_ORDER_TABS.map(([k, l]) => `<button type="button" class="mk-otab" role="tab" data-mk="otab" data-otab="${k}" aria-selected="${mkState.otab === k}">${l}</button>`).join("")}</div>`;
+    const list = all.filter((r) => mkOrderGroup(r) === mkState.otab);
+    if (!list.length) {
+      const none = !all.length;
+      return tabs + `<div class="mk-empty"><h2>${none ? "No group orders yet" : "Nothing here"}</h2><p>${none ? "When you reserve in a group offer, it shows up here." : `You have no ${mkState.otab} orders.`}</p>${none ? `<button class="btn ghost" type="button" data-mk="tab" data-tab="browse">Browse offers</button>` : ""}</div>`;
+    }
+    return tabs + `<div class="mk-orders">${list.map(mkOrderCard).join("")}</div><p class="mk-note">Reservations are saved on this device. You only pay once the group reaches its minimum.</p>`;
+  }
+  function mkPaintOrders() { const el = $("#mk-orders"); if (el) el.innerHTML = mkOrdersHTML(); }
+  function mkSetTab(tab) {
+    if (tab !== "orders" && mkState.tab === "browse" && mkState.detail) mkCloseDetail(); // tapping Marketplace again goes back to the list
+    mkState.tab = tab === "orders" ? "orders" : "browse";
+    const b = $("#mk-browse"), o = $("#mk-orders"); if (!b || !o) return;
+    b.hidden = mkState.tab !== "browse"; o.hidden = mkState.tab !== "orders";
+    if (mkState.tab === "orders") mkPaintOrders();
+    $$(".mk-tab").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === mkState.tab)));
+  }
+
+  // Quantity stepper and live total inside the reserve window
+  function mkUpdateTotal() {
+    const f = $("#offer-form"), t = $("#mk-total"); if (!f || !t) return;
+    const o = mkState.offers.find((x) => String(x.id) === f.dataset.id); if (!o || o.price == null) return;
+    const q = mkNum(f.elements.quantity.value) || 0;
+    t.textContent = mkMoney(q * o.price);
+    const line = $("#mk-sum-line"); if (line) line.textContent = `${mkQty(q)}${mkUnitWord(o.unit) ? " " + mkUnitWord(o.unit) : ""} \u00d7 ${mkMoney(o.price)}`;
+    const sv = $("#mk-sum-save"); if (sv && o.original) sv.textContent = `You save ${mkMoney(q * (o.original - o.price))} total`;
+  }
+  document.addEventListener("input", (e) => { if (e.target && e.target.id === "mk-qty") mkUpdateTotal(); });
+  document.addEventListener("click", (e) => {
+    if (mkState.open && !e.target.closest(".mk-dd")) { mkState.open = ""; paintMarket(); }
+    const b = e.target.closest("[data-mk]"); if (!b) return;
+    const k = b.dataset.mk;
+    if (k === "dd") { mkState.open = mkState.open === b.dataset.dd ? "" : b.dataset.dd; paintMarket(); return; }
+    if (k === "dd-pick") { mkState[b.dataset.dd] = b.dataset.v; mkState.open = ""; paintMarket(); return; }
+    if (k === "clear-filters") { mkState.cat = "all"; mkState.loc = "all"; mkState.open = ""; paintMarket(); return; }
+    if (k === "tab") { mkSetTab(b.dataset.tab); return; }
+    if (k === "otab") { mkState.otab = b.dataset.otab; mkPaintOrders(); return; }
+    if (k === "pay-now") { if (MK_HOOKS.payNow) MK_HOOKS.payNow(b.dataset.id); return; }
+    if (k === "back") { mkCloseDetail(); return; }
+    if (k === "qty-minus" || k === "qty-plus") {
+      const inp = $("#mk-qty"); if (!inp) return;
+      const f = $("#offer-form"), o = mkState.offers.find((x) => String(x.id) === f.dataset.id), left = o ? mkLeft(o) : null;
+      let n = (mkNum(inp.value) || 0) + (k === "qty-plus" ? 1 : -1);
+      if (n < 0) n = 0;
+      if (left != null && n > left) n = left;
+      inp.value = n || ""; mkUpdateTotal(); inp.focus();
+    }
+  });
 
   async function submitJoin(form) {
     const o = mkState.offers.find((x) => String(x.id) === form.dataset.id); if (!o) return;
@@ -253,8 +518,10 @@
     try {
       if (MK_DEMO) { await new Promise((r) => setTimeout(r, 600)); if (o.reserved != null) o.reserved += qty; }
       else await AgroAPI.joinGroupOrder({ offer_id: o.id, farm_id: state.farmId, quantity: qty });
-      closeModal();
-      toast(`Reserved ${mkQty(qty)} of ${o.title}.`);
+      // Demo mode already added the quantity above; the live offer is refreshed below, so work out the new total here.
+      const reservedNow = MK_DEMO ? o.reserved : (o.reserved || 0) + qty;
+      mkSaveReservation(o, qty);
+      mkShowReserved(o, qty, reservedNow);
       if (MK_DEMO) paintMarket(); else loadMarket(); // refresh so the progress bar moves
     } catch (err) {
       if (!$("#offer-form")) return; // the window was closed while waiting

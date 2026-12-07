@@ -1,0 +1,48 @@
+/* css/pages/supplier-products.css - Supplier > Products card grid. Uses the shared colour variables. */
+.spp { max-width: 1120px; }
+.spp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+.spp-head h1 { margin: 0 0 6px; font-size: 30px; font-weight: 700; }
+.spp-head p { margin: 0; font-size: 14px; color: var(--muted); }
+.spp-new { flex: none; white-space: nowrap; }
+
+.spp-filters { display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+.spp-search { display: flex; align-items: center; gap: 8px; height: 48px; width: 240px; max-width: 100%; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--muted); }
+.spp-search:focus-within { border-color: var(--green); box-shadow: 0 0 0 3px var(--ring); }
+.spp-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: 14px; color: var(--text); }
+.spp-select { height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font: inherit; font-size: 14px; color: var(--text); cursor: pointer; }
+.spp-select:focus { outline: 0; border-color: var(--green); box-shadow: 0 0 0 3px var(--ring); }
+
+.spp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.spp-card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
+.spp-art { display: grid; place-items: center; height: 168px; }
+.spp-feed  { background: #e5eddc; color: #2f7d3a; }
+.spp-feed2 { background: #f5ecda; color: #8a5a14; }
+.spp-vet   { background: #e3eaf3; color: #3f6f98; }
+.spp-eq    { background: #e8eaee; color: #5d6877; }
+.spp-body { padding: 22px 22px 24px; }
+.spp-chip { display: inline-block; padding: 4px 12px; border-radius: 999px; background: var(--green-tint); color: var(--green); font-size: 13px; font-weight: 700; }
+.spp-body h3 { margin: 14px 0 6px; font-size: 19px; font-weight: 700; }
+.spp-body p { margin: 0 0 18px; font-size: 15px; color: var(--muted); }
+.spp-actions { display: flex; gap: 10px; }
+.spp-btn { height: 46px; padding: 0 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font: inherit; font-size: 15px; font-weight: 700; color: var(--text); cursor: pointer; }
+.spp-btn:hover { background: var(--green-tint); border-color: var(--green); }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .spp-feed  { background: #1f2c1f; color: #7fc58a; }
+  :root:not([data-theme="light"]) .spp-feed2 { background: #2d281b; color: #d3a35a; }
+  :root:not([data-theme="light"]) .spp-vet   { background: #1c2631; color: #7fa8cf; }
+  :root:not([data-theme="light"]) .spp-eq    { background: #22252a; color: #98a3b3; }
+}
+:root[data-theme="dark"] .spp-feed  { background: #1f2c1f; color: #7fc58a; }
+:root[data-theme="dark"] .spp-feed2 { background: #2d281b; color: #d3a35a; }
+:root[data-theme="dark"] .spp-vet   { background: #1c2631; color: #7fa8cf; }
+:root[data-theme="dark"] .spp-eq    { background: #22252a; color: #98a3b3; }
+
+@media (max-width: 960px) { .spp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) {
+  .spp-grid { grid-template-columns: minmax(0, 1fr); }
+  .spp-head { flex-direction: column; }
+  .spp-new { width: 100%; }
+  .spp-search { width: 100%; }
+  .spp-select { width: 100%; }
+}

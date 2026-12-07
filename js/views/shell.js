@@ -71,10 +71,12 @@
     document.body.classList.toggle("no-topsearch", state.workspace === "supplier" || page === "marketplace" || page === "ai" || page === "bank" || page === "credit"); // these pages have their own search or nothing to search
     const names = Object.fromEntries([...NAV, ...SUPPLIER_NAV]);
     document.title = `${names[page]} | AgroFlow`;
+    // The supplier workspace has its own loading and error states (state.supplier), so a slow or failed
+    // farm load must not hide it behind the farm's "Something went wrong" card.
+    if (state.workspace === "supplier") { view.innerHTML = supplierView(page); return; }
     if (state.status === "loading") { view.innerHTML = loadingView(); return; }
     if (state.status === "error") { view.innerHTML = errorView(); return; }
     if (state.status === "forbidden") { view.innerHTML = restrictedView(); return; }
-    if (state.workspace === "supplier") { view.innerHTML = supplierView(page); return; }
     if (!state.farms.length) { view.innerHTML = noFarmView(); return; }
     if (params.has("restricted") && page === "dashboard") { view.innerHTML = restrictedView(); return; } // preview of the design
     if (route().notifications) { view.innerHTML = notificationsView(sub); document.title = "Notifications | AgroFlow"; return; }

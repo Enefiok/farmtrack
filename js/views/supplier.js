@@ -27,7 +27,7 @@
   }
 
   function spRefresh() {
-    if (state.workspace === "supplier" && state.status === "ready") renderView();
+    if (state.workspace === "supplier") renderView();
   }
 
   let spUnitsPromise = null;
@@ -93,16 +93,75 @@
     return "";
   }
 
+  /* ---------- Dashboard: performance overview + live bulk offers ---------- */
+  // Sample rows for ?demo=1 only.
+  function spDemoRows(key) {
+    if (!params.has("demo")) return [];
+    if (key === "products") return [1, 2, 3, 4].map((id) => ({ id, is_active: true }));
+    if (key !== "offers") return [];
+    const offer = (id, product_name, category, price, location, reserved, target, min, unit, farmers, hours, status, original) => ({
+      id, product_name, category, discounted_price_per_unit: price, original_price: original, location, reserved_quantity: reserved, target_quantity: target,
+      min_threshold: min, base_unit_name: unit, farmers_count: farmers, expiry_date: new Date(Date.now() + (hours + 0.5) * 36e5).toISOString(), status });
+    return [
+      offer(1, "Layer Mash 25kg", "FEED", 7500, "Lagos", 320, 500, 350, "bag", 24, 76, "OPEN", 9000),
+      offer(2, "Broiler Starter Feed", "FEED", 8900, "Abuja", 280, 400, 204, "bag", 18, 121, "THRESHOLD_MET", 10500),
+      offer(4, "Automatic Drinker Set", "EQUIPMENT", 28000, "Abuja", 12, 60, 30, "set", 3, 0, "CANCELLED", 32000),
+      offer(3, "Newcastle Vaccine (1000 doses)", "VET", 15500, "Ibadan", 64, 250, 152, "crate", 8, 18, "OPEN", 18500),
+    ];
+  }
+
+  function spTimeLeft(iso) {
+    const ms = new Date(iso) - Date.now();
+    if (!iso || isNaN(ms)) return "—";
+    if (ms <= 0) return "Ended";
+    const h = Math.floor(ms / 36e5), d = Math.floor(h / 24);
+    return d ? `${d}d ${h % 24}h left` : h ? `${h}h left` : "Under 1h left";
+  }
+
+  function spOfferRow(o, i) {
+    const res = Number(o.reserved_quantity) || 0, target = Number(o.target_quantity) || 0, min = Number(o.min_threshold) || 0;
+    const pct = (n) => (target ? Math.min(100, (n / target) * 100) : 0).toFixed(1);
+    const unit = String(o.base_unit_name || "unit").toLowerCase();
+    const met = String(o.status).toUpperCase() === "THRESHOLD_MET";
+    const art = spProdArt(o, i);
+    const farmers = o.farmers_count != null ? o.farmers_count : o.participants_count != null ? o.participants_count : "—";
+    return `<tr>
+      <td><div class="spd-prod"><span class="spd-thumb spp-${art.tone}">${art.svg}</span><div><b>${esc(o.product_name || "Product")}</b><span>${esc(spMoney(o.discounted_price_per_unit).replace(/\.00$/, ""))} / ${esc(unit)}</span></div></div></td>
+      <td>${esc(String(spText(o.location)))}</td>
+      <td><b>${fmtInt(res)}</b> <span class="spd-muted">/ ${fmtInt(target)} ${esc(unit)}s</span><div class="spd-bar"><i style="width:${pct(res)}%"></i><u style="left:${pct(min)}%"></u></div></td>
+      <td>${esc(String(farmers))}</td>
+      <td>${esc(spTimeLeft(o.expiry_date))}</td>
+      <td><span class="spd-status${met ? " met" : ""}">${met ? "Threshold met" : "Open"}</span></td>
+      <td><a class="spd-go" href="#/sup-offers" aria-label="View ${esc(o.product_name || "offer")}">&rarr;</a></td>
+    </tr>`;
+  }
+
   function spDashboard(p) {
-    const tile = (page, ico, title, text) => `<a class="sp-tile" href="#/${page}">${icon(ico, 22)}<b>${esc(title)}</b><span>${esc(text)}</span></a>`;
-    return `<section class="sp">
-      <div class="mk-head"><p class="mk-eyebrow">My Supplier Business</p><h1>${esc(p.business_name)}</h1>
-        <p class="mk-sub">${spBadge()}${p.business_type ? ` <span class="sp-type">${esc(spTypeLabel(p.business_type))}</span>` : ""}</p></div>
-      ${spBanner(p)}
-      <div class="sp-tiles">
-        ${tile("sup-products", "inventory", "Products", "What you sell")}
-        ${tile("sup-listings", "records", "Listings", "Price and stock")}
-        ${tile("sup-offers", "market", "Bulk Offers", "Group-buying deals")}
+    if (p.onboarding_status !== "APPROVED") return `<section class="sp">${spBanner(p)}</section>`;
+    spEnsure("products", "offers");
+    const loads = [spLoadState("products"), spLoadState("offers")];
+    const failed = ["products", "offers"].find((k) => spLoadState(k).status === "error");
+    if (failed) return `<div class="state-card err" role="alert">${icon("alert", 28)}<h2>We could not load your dashboard</h2><p>${esc(spLoadState(failed).error)}</p><button class="btn pill" type="button" data-action="sp-reload" data-key="${failed}">Try again</button></div>`;
+    if (loads.some((l) => l.status !== "ready")) return spSkeleton();
+
+    const products = DEV ? spDemoRows("products") : spRows("products");
+    const offers = DEV ? spDemoRows("offers") : spRows("offers");
+    const live = offers.filter((o) => ["OPEN", "THRESHOLD_MET"].includes(String(o.status).toUpperCase()));
+    const units = live.reduce((a, o) => a + (Number(o.reserved_quantity) || 0), 0);
+    const revenue = live.reduce((a, o) => a + (Number(o.reserved_quantity) || 0) * (Number(o.discounted_price_per_unit) || 0), 0);
+    const stats = [
+      ["inventory", "Active Products", fmtInt(products.filter((x) => x.is_active !== false).length), "In your catalogue"],
+      ["market", "Live Bulk Offers", fmtInt(live.length), "Open or threshold met"],
+      ["profile", "Total Units Reserved", fmtInt(units), "Across live bulk offers"],
+      ["wallet", "Pending Revenue", spMoney(revenue).replace(/\.00$/, ""), "Value of live reservations"],
+    ];
+    return `<section class="spd">
+      <div class="spd-over"><h1>Performance overview</h1><span class="spd-muted">${icon("clock", 16)} As of ${esc(new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }))}</span></div>
+      <div class="spd-stats">${stats.map(([ico, label, value, note]) => `<div class="spd-card spd-stat"><span class="spd-ic">${icon(ico, 20)}</span><p>${label}</p><strong>${esc(String(value))}</strong><small>${note}</small></div>`).join("")}</div>
+      <div class="spd-card">
+        <div class="spd-head"><div><h2>Live Bulk Offers</h2><p class="spd-muted">Track reservations and see how close each deal is to its goal.</p></div><a class="spd-all" href="#/sup-offers">View all offers &rarr;</a></div>
+        <div class="spd-scroll"><table><thead><tr><th>Product</th><th>Location</th><th>Reservations</th><th>Farmers</th><th>Time left</th><th>Status</th><th></th></tr></thead>
+        <tbody>${live.length ? live.map(spOfferRow).join("") : `<tr><td colspan="7" class="spd-muted">No live bulk offers yet.</td></tr>`}</tbody></table></div>
       </div>
     </section>`;
   }
@@ -124,9 +183,9 @@
     if (page === "sup-profile") return spProfilePage(p);
     const title = Object.fromEntries(SUPPLIER_NAV)[page] || "Supplier";
     if (p.onboarding_status !== "APPROVED") return `<section class="sp">${spBanner(p)}</section>`;
-    if (page === "sup-products") return spProductsPage();
-    if (page === "sup-listings") return spListingsPage();
-    if (page === "sup-offers") return spOffersPage();
+    if (page === "sup-products") return location.hash.split("/")[2] === "new" ? spNewProductPage() : spProductsPage();
+    if (page === "sup-listings") return location.hash.split("/")[2] === "new" ? spNewListingPage() : spListingsPage();
+    if (page === "sup-offers") return location.hash.split("/")[2] === "new" ? spNewOfferPage() : spOffersPage();
     return comingSoon(title);
   }
 
@@ -236,10 +295,11 @@
 
   async function spDelete(type, id) {
     const key = spKeyForType(type), api = SP_RESOURCES[key];
-    if (!confirm(`Delete this ${api.noun}?`)) return;
+    const verb = type === "sup_product" ? "Archive" : "Delete";
+    if (!confirm(`${verb} this ${api.noun}?`)) return;
     try {
       await api.remove(id);
-      toast(`${spTypeLabel(api.noun)} deleted.`);
+      toast(`${spTypeLabel(api.noun)} ${type === "sup_product" ? "archived" : "deleted"}.`);
       spReload(key);
     } catch (err) {
       toast((err && err.message) || `Could not delete this ${api.noun}.`);
@@ -252,7 +312,7 @@
       ${icon(iconKey || "inventory", 28)}
       <h2>No ${esc(noun)} yet</h2>
       <p>${esc(emptyText)}</p>
-      <button class="btn" type="button" data-action="sp-add" data-type="${type}">${icon("plus", 14)}${esc(addLabel)}</button>
+      <button class="btn" type="button" ${type === "sup_product" ? 'data-nl="go" data-to="#/sup-products/new"' : type === "sup_offer" ? 'data-nl="go" data-to="#/sup-offers/new"' : `data-action="sp-add" data-type="${type}"`}>${icon("plus", 14)}${esc(addLabel)}</button>
     </div>`;
   }
 
@@ -292,47 +352,176 @@
   const spMoney = (v) => (v === null || v === undefined || v === "" ? "—" : fmtMoney(v));
   const spDate = (v) => (v ? fmtDate(v) : "—");
 
-  function spProductsPage() {
-    spEnsure("products");
-    return spListPage({ key: "products", title: "Products", sub: "Define the products you want to sell",
-      addLabel: "Add Product", empty: "Add your first product to start selling.", iconKey: "inventory",
-      columns: [
-        { label: "Product Name", value: (p) => spText(p.name) },
-        { label: "Category", value: (p) => spText(spTypeLabel(p.category)) },
-        { label: "Base Unit", value: (p) => spText(p.base_unit_name) },
-        { label: "Created", value: (p) => spDate(p.created_at) },
-      ],
-    });
+  /* ---------- Products page: card grid (search + category filter) ---------- */
+  const spProdFilter = { q: "", cat: "" };
+  const SP_PROD_CATS = [["FEED", "Feed"], ["VET", "Vet"], ["EQUIPMENT", "Equipment"], ["OTHER", "Other"]];
+  const spCatLabel = (c) => (SP_PROD_CATS.find((x) => x[0] === String(c || "").toUpperCase()) || [0, spTypeLabel(c) || "Other"])[1];
+
+  // Number of listings that belong to a product. Matches on id first, then on name.
+  function spListingCount(p) {
+    return spRows("listings").filter((l) => {
+      const ref = l.product != null && typeof l.product === "object" ? l.product.id : (l.product != null ? l.product : l.product_id);
+      return ref != null ? String(ref) === String(p.id) : (l.product_name && l.product_name === p.name);
+    }).length;
   }
 
+  // Thumbnail art: a sack for feed, a vial for vet products, a box for equipment. Feed alternates green and tan.
+  function spProdArt(p, i) {
+    const cat = String(p.category || "").toUpperCase();
+    const leaf = (c) => `<path d="M32 40V26M32 30c-6 0-9-3-9-8 6 0 9 3 9 8zM32 30c6 0 9-3 9-8-6 0-9 3-9 8z" fill="none" stroke="${c}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+    if (cat === "VET") return { tone: "vet", svg: `<svg viewBox="0 0 64 80" width="64" height="80" aria-hidden="true"><rect x="20" y="4" width="24" height="12" fill="currentColor" opacity=".55"/><rect x="18" y="16" width="28" height="56" fill="currentColor" opacity=".35"/>${leaf("currentColor")}</svg>` };
+    if (cat === "EQUIPMENT" || cat === "OTHER") return { tone: "eq", svg: `<svg viewBox="0 0 64 80" width="64" height="80" aria-hidden="true"><path d="M32 12l22 11v26L32 60 10 49V23z" fill="currentColor" opacity=".35"/><path d="M10 23l22 11 22-11M32 34v26" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></svg>` };
+    return { tone: i % 2 ? "feed2" : "feed", svg: `<svg viewBox="0 0 64 80" width="64" height="80" aria-hidden="true"><path d="M20 10h24l-3 14 9 6-3 40H17l-3-40 9-6z" fill="currentColor" opacity=".35"/>${leaf("currentColor")}</svg>` };
+  }
+
+  function spProductCards() {
+    const q = spProdFilter.q.trim().toLowerCase(), cat = spProdFilter.cat;
+    const all = spRows("products");
+    const rows = all.filter((p) => (!cat || String(p.category || "").toUpperCase() === cat) && (!q || String(p.name || "").toLowerCase().includes(q)));
+    if (!rows.length) return `<div class="state-card">${icon("inventory", 28)}<h2>No products found</h2><p>Try a different search or category.</p></div>`;
+    const listingsReady = spLoadState("listings").status === "ready";
+    return `<div class="spp-grid">${rows.map((p) => {
+      const art = spProdArt(p, all.indexOf(p));
+      const n = spListingCount(p);
+      const meta = [p.base_unit_name, listingsReady ? `${n} listing${n === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
+      const btn = (action, label) => `<button class="spp-btn" type="button" data-action="${action}" data-type="sup_product" data-id="${esc(String(p.id))}">${label}</button>`;
+      return `<article class="spp-card">
+        <div class="spp-art spp-${art.tone}">${art.svg}</div>
+        <div class="spp-body">
+          <span class="spp-chip">${esc(spCatLabel(p.category))}</span>
+          <h3>${esc(p.name || "Untitled product")}</h3>
+          <p>${esc(meta)}</p>
+          <div class="spp-actions">${btn("sp-edit", "Edit")}${btn("sp-delete", "Archive")}</div>
+        </div></article>`;
+    }).join("")}</div>`;
+  }
+
+  // Repaints only the grid, so typing in the search box never loses focus.
+  function spPaintProducts() {
+    const g = $("#spp-results");
+    if (g) g.innerHTML = spProductCards();
+  }
+
+  function spProductsPage() {
+    spEnsure("products", "listings");
+    const load = spLoadState("products"), rows = spRows("products");
+    let body;
+    if (load.status === "error") {
+      body = `<div class="state-card err" role="alert">${icon("alert", 28)}<h2>We could not load your products</h2><p>${esc(load.error)}</p><button class="btn pill" type="button" data-action="sp-reload" data-key="products">Try again</button></div>`;
+    } else if (!rows.length && load.status !== "ready") {
+      body = spSkeleton();
+    } else if (!rows.length) {
+      body = spEmptyCard("sup_product", "Add Product", "Add your first product to start selling.", "inventory");
+    } else {
+      body = `<div class="spp-filters">
+          <label class="spp-search">${icon("search", 16)}<input id="spp-search" type="search" placeholder="Search products..." aria-label="Search products" autocomplete="off" value="${esc(spProdFilter.q)}"></label>
+          <select id="spp-cat" class="spp-select" aria-label="Filter by category"><option value="">All categories</option>${SP_PROD_CATS.map(([v, l]) => `<option value="${v}"${spProdFilter.cat === v ? " selected" : ""}>${l}</option>`).join("")}</select>
+        </div>
+        <div id="spp-results">${spProductCards()}</div>`;
+    }
+    return `<section class="sp spp">
+      <div class="spp-head">
+        <div><h1>Products</h1><p>Manage the items in your product catalogue.</p></div>
+        <button class="btn spp-new" type="button" data-nl="go" data-to="#/sup-products/new">${icon("plus", 14)}New Product</button>
+      </div>
+      ${body}
+    </section>`;
+  }
+
+  // Sample rows for ?demo=1 only.
+  function spDemoListings() {
+    if (!params.has("demo")) return [];
+    return [["Layer Mash 25kg", "FEED", "Lagos", 9000, "bag"], ["Broiler Starter Feed", "FEED", "Abuja", 10500, "bag"],
+      ["Newcastle Vaccine (1000 doses)", "VET", "Ibadan", 18500, "crate"], ["Automatic Drinker Set", "EQUIPMENT", "Abuja", 32000, "set", 120]]
+      .map(([product_name, category, location, price_per_unit, base_unit_name, stock], i) => ({ id: i + 1, product: i + 1, product_name, category, location, price_per_unit, base_unit_name,
+        stock_quantity: stock || 800, available_from: "2026-11-28", available_until: "2027-01-04" }));
+  }
+
+  // One card per product, one table row per market.
   function spListingsPage() {
-    spEnsure("listings");
-    return spListPage({ key: "listings", title: "Listings", sub: "Set price, stock, and availability for your products",
-      addLabel: "Add Listing", empty: "Create your first listing.", iconKey: "records",
-      columns: [
-        { label: "Product", value: (l) => spText(l.product_name) },
-        { label: "Price", num: true, value: (l) => spMoney(l.price_per_unit) },
-        { label: "Stock", num: true, value: (l) => spText(l.stock_quantity) },
-        { label: "Location", value: (l) => spText(l.location) },
-        { label: "Available", value: (l) => `${spDate(l.available_from)} to ${spDate(l.available_until)}` },
-      ],
+    spEnsure("listings", "products");
+    const load = spLoadState("listings");
+    const rows = DEV ? spDemoListings() : spRows("listings");
+    const add = `<button class="btn" type="button" data-nl="go" data-to="#/sup-listings/new">${icon("plus", 14)}New Listing</button>`;
+    const groups = new Map();
+    rows.forEach((l) => {
+      const ref = l.product && typeof l.product === "object" ? l.product.id : l.product != null ? l.product : l.product_id;
+      const key = String(ref != null ? ref : l.product_name);
+      if (!groups.has(key)) groups.set(key, { product: spRows("products").find((p) => String(p.id) === key) || {}, rows: [] });
+      groups.get(key).rows.push(l);
     });
+    const button = (action, l, ico, label) => `<button class="btn ghost" type="button" data-action="${action}" data-type="sup_listing" data-id="${esc(String(l.id))}" aria-label="${label} listing">${ico === "trash" ? "Delete" : icon(ico, 15)}</button>`;
+    const card = (g, i) => {
+      const first = g.rows[0], name = first.product_name || g.product.name || "Product";
+      const art = spProdArt({ category: g.product.category || first.category }, i);
+      return `<div class="spd-card spl-card">
+        <div class="spd-head spl-title"><span class="spd-thumb spp-${art.tone}">${art.svg}</span><h2>${esc(name)}</h2></div>
+        <div class="spd-scroll"><table><thead><tr><th>Location</th><th>Price / unit</th><th>Stock</th><th>Availability</th><th>Status</th><th></th></tr></thead>
+        <tbody>${g.rows.map((l) => {
+          const unit = String(l.base_unit_name || g.product.base_unit_name || "unit").toLowerCase();
+          const status = l.status ? spTypeLabel(l.status) : l.available_until && new Date(`${l.available_until}T23:59:59`) < new Date() ? "Expired" : "Active";
+          return `<tr><td>${esc(String(spText(l.location)))}</td>
+            <td>${esc(spMoney(l.price_per_unit).replace(/\.00$/, ""))}</td>
+            <td>${l.stock_quantity != null && l.stock_quantity !== "" ? `${fmtInt(Number(l.stock_quantity))} ${esc(unit)}s` : "—"}</td>
+            <td>${esc(String(spText(l.available_from)))} &rarr; ${esc(String(spText(l.available_until)))}</td>
+            <td><span class="spl-status${status === "Active" ? "" : " off"}">${esc(status)}</span></td>
+            <td class="spl-actions">${button("sp-edit", l, "edit", "Edit")}${button("sp-delete", l, "trash", "Delete")}</td></tr>`;
+        }).join("")}</tbody></table></div></div>`;
+    };
+    let body;
+    if (load.status === "error") body = `<div class="state-card err" role="alert">${icon("alert", 28)}<h2>We could not load your listings</h2><p>${esc(load.error)}</p><button class="btn pill" type="button" data-action="sp-reload" data-key="listings">Try again</button></div>`;
+    else if (!rows.length && load.status !== "ready") body = spSkeleton();
+    else if (!rows.length) body = spEmptyCard("sup_listing", "Add Listing", "Create your first listing.", "records");
+    else body = [...groups.values()].map(card).join("");
+    return `<section class="spd"><div class="spd-over"><div><h1>Listings</h1><p class="spd-muted">Set pricing, stock and availability for each market.</p></div>${add}</div>${body}</section>`;
+  }
+
+  /* ---------- Bulk Offers page: status tabs + offers table ---------- */
+  const SP_OFFER_TABS = [["OPEN", "Open"], ["THRESHOLD_MET", "Threshold Met"], ["CLOSED", "Closed"], ["CANCELLED", "Cancelled"]];
+  let spOfferTab = "OPEN";
+  const spOfferStatus = (o) => { const st = String(o.status || "OPEN").toUpperCase(); return st === "EXPIRED" ? "CLOSED" : st; };
+
+  function spBoRow(o, i) {
+    const res = Number(o.reserved_quantity) || 0, target = Number(o.target_quantity) || 0, min = Number(o.min_threshold) || 0;
+    const pct = (n) => (target ? Math.min(100, (n / target) * 100) : 0).toFixed(1);
+    const unit = String(o.base_unit_name || "unit").toLowerCase();
+    const st = spOfferStatus(o), label = (SP_OFFER_TABS.find((t) => t[0] === st) || [0, spTypeLabel(st)])[1];
+    const art = spProdArt(o, i);
+    const farmers = o.farmers_count != null ? o.farmers_count : o.participants_count != null ? o.participants_count : "—";
+    const orig = o.original_price != null && o.original_price !== "" ? ` &middot; <s>${esc(spMoney(o.original_price).replace(/\.00$/, ""))}</s>` : "";
+    const live = st === "OPEN" || st === "THRESHOLD_MET";
+    return `<tr>
+      <td><div class="spd-prod"><span class="spd-thumb spp-${art.tone}">${art.svg}</span><div><b>${esc(o.product_name || "Product")}</b><span>${esc(spMoney(o.discounted_price_per_unit).replace(/\.00$/, ""))} / ${esc(unit)}${orig}</span></div></div></td>
+      <td><span class="spo-loc">${icon("pin", 15)}${esc(String(spText(o.location)))}</span></td>
+      <td><b>${fmtInt(res)}</b> <span class="spd-muted">/ ${fmtInt(target)} ${esc(unit)}s</span><div class="spd-bar"><i style="width:${pct(res)}%"></i><u style="left:${pct(min)}%"></u></div></td>
+      <td>${esc(String(farmers))}</td>
+      <td>${live ? esc(spTimeLeft(o.expiry_date)) : "&mdash;"}</td>
+      <td><span class="spd-status${st === "THRESHOLD_MET" ? " met" : live ? "" : " off"}">${esc(label)}</span></td>
+      <td><button class="spo-view" type="button" data-action="sp-edit" data-type="sup_offer" data-id="${esc(String(o.id))}" aria-label="View ${esc(o.product_name || "offer")}">View</button></td>
+    </tr>`;
   }
 
   function spOffersPage() {
     spEnsure("offers");
-    return spListPage({ key: "offers", title: "Bulk Offers", sub: "Offer discounts for bulk purchases",
-      addLabel: "Create Bulk Offer", empty: "Create your first bulk offer.", iconKey: "market",
-      columns: [
-        { label: "Product", value: (o) => spText(o.product_name) },
-        { label: "Target Qty", num: true, value: (o) => spText(o.target_quantity) },
-        { label: "Min Threshold", num: true, value: (o) => spText(o.min_threshold) },
-        { label: "Discounted Price", num: true, value: (o) => spMoney(o.discounted_price_per_unit) },
-        { label: "Original Price", num: true, value: (o) => spMoney(o.original_price) },
-        { label: "Expiry", value: (o) => spDate(o.expiry_date) },
-        { label: "Status", value: (o) => spTypeLabel(o.status || "OPEN") },
-      ],
-    });
+    const load = spLoadState("offers");
+    const rows = DEV ? spDemoRows("offers") : spRows("offers");
+    const add = `<button class="btn spp-new" type="button" data-nl="go" data-to="#/sup-offers/new">${icon("plus", 14)}New Bulk Offer</button>`;
+    const count = (k) => rows.filter((o) => spOfferStatus(o) === k).length;
+    const tabs = `<div class="spo-tabs" role="tablist" aria-label="Offer status">${SP_OFFER_TABS.map(([k, l]) =>
+      `<button class="spo-tab${k === spOfferTab ? " on" : ""}" type="button" role="tab" aria-selected="${k === spOfferTab}" data-action="sp-offer-tab" data-tab="${k}">${l} <small>${count(k)}</small></button>`).join("")}</div>`;
+    const shown = rows.filter((o) => spOfferStatus(o) === spOfferTab);
+    const tabLabel = SP_OFFER_TABS.find((t) => t[0] === spOfferTab)[1].toLowerCase();
+    let body;
+    if (load.status === "error") body = `<div class="state-card err" role="alert">${icon("alert", 28)}<h2>We could not load your bulk offers</h2><p>${esc(load.error)}</p><button class="btn pill" type="button" data-action="sp-reload" data-key="offers">Try again</button></div>`;
+    else if (!rows.length && load.status !== "ready") body = spSkeleton();
+    else if (!rows.length) body = spEmptyCard("sup_offer", "Create Bulk Offer", "Create your first bulk offer.", "market");
+    else body = `<div class="spd-card"><div class="spd-scroll"><table><thead><tr><th>Product</th><th>Location</th><th>Reservations</th><th>Farmers</th><th>Time left</th><th>Status</th><th></th></tr></thead>
+      <tbody>${shown.length ? shown.map(spBoRow).join("") : `<tr><td colspan="7" class="spd-muted spo-empty">No ${esc(tabLabel)} bulk offers yet. Offers move here when their status changes.</td></tr>`}</tbody></table></div></div>`;
+    return `<section class="spd spo">
+      <div class="spd-over"><div><h1>Bulk Offers</h1><p class="spd-muted">Launch deals and track group-buying reservations.</p></div>${add}</div>
+      ${rows.length ? tabs : ""}
+      ${body}
+    </section>`;
   }
 
   const SP_BUSINESS_TYPES = [["FEED", "Feed"], ["CHICKS", "Chicks and hatchery"], ["VACCINES", "Vaccines and medicine"], ["EQUIPMENT", "Equipment"], ["OTHER", "Other"]];

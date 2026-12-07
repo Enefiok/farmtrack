@@ -1,0 +1,35 @@
+/* css/pages/supplier-listing-new.css - Supplier > Listings > New Listing. Uses the shared colour variables. */
+.nl { max-width: 1120px; }
+.nl-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+.nl-head h1 { margin: 0 0 6px; font-size: 30px; font-weight: 700; }
+.nl-head p { margin: 0; font-size: 14px; color: var(--muted); }
+.nl-back { flex: none; height: 46px; padding: 0 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); font: inherit; font-size: 15px; font-weight: 700; color: var(--text); cursor: pointer; }
+.nl-back:hover { background: var(--green-tint); border-color: var(--green); }
+
+.nl-card { padding: 24px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); }
+.nl-note { margin-bottom: 22px; padding: 14px 18px; border-radius: 10px; background: var(--green-tint); font-size: 15px; color: var(--text); }
+.nl-f { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; min-width: 0; }
+.nl-f label { font-size: 15px; font-weight: 700; color: var(--text); }
+.nl-f input, .nl-f select { width: 100%; height: 50px; padding: 0 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font: inherit; font-size: 15px; color: var(--text); }
+.nl-f input:focus, .nl-f select:focus { outline: 0; border-color: var(--green); box-shadow: 0 0 0 3px var(--ring); }
+.nl-f.bad input, .nl-f.bad select { border-color: var(--danger, #c0392b); }
+.nl-err { min-height: 0; font-size: 13px; color: var(--danger, #c0392b); }
+.nl-err:empty { display: none; }
+.nl-thumb { margin: -4px 0 18px; }
+.nl-thumb .spd-thumb { width: 46px; height: 46px; display: inline-grid; place-items: center; border-radius: 10px; overflow: hidden; }
+.nl-thumb .spd-thumb svg { width: 26px; height: 32px; }
+.nl-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.nl-form-err { margin: 0 0 12px; font-size: 14px; color: var(--danger, #c0392b); }
+.nl-form-err:empty { display: none; }
+.nl-submit { height: 50px; padding: 0 24px; border: 0; border-radius: 10px; background: var(--green); font: inherit; font-size: 16px; font-weight: 700; color: #fff; cursor: pointer; }
+.nl-submit:hover { filter: brightness(1.08); }
+.nl-submit:disabled { opacity: .6; cursor: default; }
+
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .nl-submit { color: #0b1f13; } }
+:root[data-theme="dark"] .nl-submit { color: #0b1f13; }
+
+@media (max-width: 640px) {
+  .nl-head h1 { font-size: 24px; }
+  .nl-card { padding: 16px; }
+  .nl-grid { grid-template-columns: 1fr; }
+}

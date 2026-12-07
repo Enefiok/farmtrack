@@ -67,7 +67,7 @@
       case "bank-disconnect": openDisconnectModal(act.dataset.id, act); break;
       case "bank-disconnect-confirm": bankDisconnect(act.dataset.id); break;
       case "market-retry": mkState.status = "idle"; loadMarket(); break;
-      case "view-offer": openOfferModal(act.dataset.id, act); break;
+      case "view-offer": mkOpenDetail(act.dataset.id); break;
       case "market-cat": mkState.cat = act.dataset.cat; paintMarket(); break;
       case "market-clear": mkState.query = ""; mkState.cat = "all"; { const ms = $("#mk-search"); if (ms) ms.value = ""; } paintMarket(); break;
       case "add-item": openItemModal(null, act); break;
@@ -139,6 +139,7 @@
       case "sp-edit": spEdit(act.dataset.type, act.dataset.id, act); break;
       case "sp-delete": spDelete(act.dataset.type, act.dataset.id); break;
       case "sp-reload": spReload(act.dataset.key); break;
+      case "sp-offer-tab": spOfferTab = act.dataset.tab; renderView(); break;
 
       case "signout":
         (async () => {
@@ -161,12 +162,14 @@
       $("#chart").innerHTML = chartHTML();
       bindChart();
     }
+        if (e.target.id === "spp-cat") { spProdFilter.cat = e.target.value; spPaintProducts(); }
         if (e.target.id === "inv-category") { state.invCategory = e.target.value; paintInvTable(); const sel = $("#inv-category"); if (sel) sel.focus(); }
         if (e.target.id === "dash-period") { state.dashPeriod = e.target.value; state.actPage = 0; renderView(); }
   });
 
   document.addEventListener("input", (e) => {
     if (e.target.id === "mk-search") { mkState.query = e.target.value; paintMarket(); return; }
+    if (e.target.id === "spp-search") { spProdFilter.q = e.target.value; spPaintProducts(); return; }
     if (e.target.id === "search") {
       state.recPage = 0;
       state.query = e.target.value;

@@ -1,0 +1,12 @@
+/* Supplier Bulk Offers page content only. No sidebar or top bar rules here. */
+.spo-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 18px; }
+.spo-tab { border: 0; background: transparent; color: inherit; font: inherit; font-weight: 700; padding: 12px 14px; border-radius: 10px; cursor: pointer; opacity: .8; }
+.spo-tab small { font-size: 13px; margin-left: 2px; }
+.spo-tab:hover { background: var(--soft); opacity: 1; }
+.spo-tab.on { background: var(--soft); color: var(--g); opacity: 1; }
+.spo-loc { display: inline-flex; align-items: center; gap: 6px; }
+.spo-view { border: 0; background: none; color: var(--g); font: inherit; font-weight: 700; cursor: pointer; padding: 6px 8px; }
+.spo-view:hover { text-decoration: underline; }
+.spd-status.off { border-color: var(--line); color: inherit; opacity: .75; }
+.spd td.spo-empty { text-align: center; padding: 32px 20px; }
+.spo .spd-prod div span s { opacity: .8; }

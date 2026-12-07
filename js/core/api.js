@@ -5,8 +5,24 @@
 (function (global) {
   "use strict";
 
+  // Backend address. Default "" = same address as the page, so devserver.py can proxy /api/*.
+  // To call a backend directly instead, open a page once with  ?api=http://192.168.1.25:8000
+  // It is remembered in this browser. Use  ?api=reset  to go back to the default.
+  const DEFAULT_API_BASE = ""; // "" = same address as this page (used with devserver.py proxy)
+  const API_KEY = "agroflow:v1:apibase";
+  function resolveApiBase() {
+    try {
+      const q = new URLSearchParams(location.search).get("api");
+      if (q === "reset") localStorage.removeItem(API_KEY);
+      else if (q) localStorage.setItem(API_KEY, q.replace(/\/+$/, ""));
+      return localStorage.getItem(API_KEY) || DEFAULT_API_BASE;
+    } catch (e) {
+      return DEFAULT_API_BASE;
+    }
+  }
+
   const CONFIG = {
-    API_BASE: "http://127.0.0.1:8000",
+    API_BASE: resolveApiBase(),
     ENDPOINTS: {
       csrf: "/api/auth/csrf/",
       register: "/api/auth/register/",
@@ -165,7 +181,8 @@
 
   async function request(method, path, body, retried) {
     const headers = { Accept: "application/json" };
-    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const isForm = typeof FormData !== "undefined" && body instanceof FormData; // the browser sets the multipart header itself
+    if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
     if (method !== "GET") headers["X-CSRFToken"] = await csrfToken(!!retried);
     let res;
     try {
@@ -174,7 +191,7 @@
         credentials: "include",
         headers: headers,
         cache: "no-store",
-        body: body !== undefined ? JSON.stringify(body) : undefined,
+        body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
       });
     } catch {
       throw new ApiError(0, null);
@@ -1966,7 +1983,14 @@
     // --- Marketplace: supplier management (products, listings, bulk offers) ---
     // NOTE: these paths are assumed. Check them against the marketplace app's urls.py in Django.
     listSupplierProducts: function () { return listAll("/api/marketplace/supplier/products/"); },
-    createSupplierProduct: function (body) { return request("POST", "/api/marketplace/supplier/products/", body); },
+    // With images, the product is sent as multipart form data and the files go in the "images" field.
+    createSupplierProduct: function (body, images) {
+      if (!images || !images.length) return request("POST", "/api/marketplace/supplier/products/", body);
+      const fd = new FormData();
+      Object.keys(body).forEach(function (k) { if (body[k] !== "" && body[k] != null) fd.append(k, body[k]); });
+      images.forEach(function (f) { fd.append("images", f); });
+      return request("POST", "/api/marketplace/supplier/products/", fd);
+    },
     updateSupplierProduct: function (id, body) { return request("PATCH", "/api/marketplace/supplier/products/" + encodeURIComponent(id) + "/", body); },
     deleteSupplierProduct: function (id) { return request("DELETE", "/api/marketplace/supplier/products/" + encodeURIComponent(id) + "/"); },
 

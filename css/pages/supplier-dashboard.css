@@ -1,0 +1,42 @@
+/* Supplier dashboard content only. No sidebar or top bar rules here. */
+.spd { --g: #1f7a4d; --soft: rgba(31,122,77,.12); --line: rgba(128,140,132,.25); }
+.spd-over, .spd-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.spd-over { margin-bottom: 16px; }
+.spd-over h1 { font-size: 22px; margin: 0; }
+.spd-muted { opacity: .7; }
+.spd-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 24px; }
+.spd-card { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--card); }
+.spd-stat { padding: 18px; }
+.spd-stat p { margin: 14px 0 6px; opacity: .75; }
+.spd-stat strong { display: block; font-size: 28px; }
+.spd-stat small { display: block; margin-top: 8px; opacity: .7; }
+.spd-ic { display: inline-grid; place-items: center; width: 42px; height: 42px; border-radius: 10px; background: var(--soft); color: var(--g); }
+.spd-head { padding: 20px; }
+.spd-head h2, .spd-head p { margin: 0 0 4px; }
+.spd-all { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; font-weight: 700; color: inherit; text-decoration: none; }
+.spd-scroll { overflow-x: auto; }
+.spd table { width: 100%; min-width: 760px; border-collapse: collapse; }
+.spd th { text-align: left; background: var(--soft); padding: 12px 20px; font-size: 14px; }
+.spd td { text-align: left; padding: 12px 20px; border-top: 1px solid var(--line); }
+.spd-prod { display: flex; gap: 12px; align-items: center; }
+.spd-prod b, .spd-prod span { display: block; }
+.spd-prod div span { opacity: .7; margin-top: 4px; }
+.spd .spd-thumb { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: 10px; }
+.spd-thumb svg { width: 28px; height: 35px; }
+.spd-bar { position: relative; width: 156px; height: 8px; margin-top: 8px; border-radius: 8px; background: var(--soft); }
+.spd-bar i { display: block; height: 100%; border-radius: 8px; background: var(--g); }
+.spd-bar u { position: absolute; top: -2px; width: 2px; height: 12px; background: #a86b12; }
+.spd-status { display: inline-block; white-space: nowrap; border: 1px solid var(--g); color: var(--g); border-radius: 20px; padding: 4px 11px; font-size: 13px; font-weight: 700; }
+.spd-status.met { background: var(--g); color: #fff; }
+.spd-go { color: var(--g); font-size: 20px; text-decoration: none; }
+@media (max-width: 1000px) { .spd-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .spd-stats { grid-template-columns: 1fr; } }
+
+/* Listings page */
+.spl-card { margin-bottom: 20px; }
+.spl-title { justify-content: flex-start; }
+.spd table { table-layout: auto; }
+.spl-card th:not(:last-child) { width: 19%; }
+.spl-status { display: inline-block; border-radius: 20px; padding: 5px 12px; font-size: 13px; font-weight: 700; background: var(--soft); color: var(--g); }
+.spl-status.off { color: inherit; opacity: .7; }
+.spd td.spl-actions { white-space: nowrap; text-align: right; }

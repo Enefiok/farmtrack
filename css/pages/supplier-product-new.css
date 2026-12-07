@@ -1,0 +1,13 @@
+/* css/pages/supplier-product-new.css - Supplier > Products > New Product. Builds on the nl-* page styles. */
+.np .nl-f textarea { width: 100%; min-height: 108px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font: inherit; font-size: 15px; color: var(--text); resize: vertical; }
+.np .nl-f textarea:focus { outline: 0; border-color: var(--green); box-shadow: 0 0 0 3px var(--ring); }
+.np-drop { display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px; padding: 16px; border: 1px dashed var(--green); border-radius: 12px; }
+.np-drop.over { background: var(--green-tint); }
+.np-drop > label { font-size: 15px; color: var(--green); }
+.np-drop input[type="file"] { width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font: inherit; font-size: 15px; color: var(--text); }
+.np-hint { font-size: 13px; color: var(--muted); }
+.np-previews { display: flex; flex-wrap: wrap; gap: 12px; }
+.np-previews:empty { display: none; }
+.np-prev { position: relative; width: 84px; height: 84px; margin: 0; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+.np-prev img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.np-prev button { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border: 0; border-radius: 50%; background: rgba(0,0,0,.65); color: #fff; font-size: 16px; line-height: 1; cursor: pointer; }

@@ -45,6 +45,10 @@
     try {
       if (!DEV && !state.authed) { state.user = await AgroAPI.me(); state.authed = true; }
 
+      // The supplier workspace does not depend on farms, so its profile loads in parallel with them.
+      // Without this, a refresh on a supplier page left the skeleton showing and nothing ever fetched the profile.
+      if (state.supplier.status !== "ready") loadSupplier();
+
       // Signed in and holding an invitation token: accept it before the farms are loaded,
       // so the joined farm is already in the list below.
       const token = !DEV ? AgroAPI.pendingInvite.get() : "";
