@@ -241,3 +241,13 @@
   .mk-order-pay { width: 100%; }
   .mk-otabs { gap: 20px; }
 }
+
+/* My Group Orders: Cancel button and the "Cancel this reservation?" check */
+.mk-order-cancel { flex: none; align-self: center; height: 36px; padding: 0 16px; border-radius: 8px; font-size: 13px; font-weight: 500; }
+.mk-order-cancel:disabled { opacity: .5; cursor: not-allowed; }
+.mk-order-confirm { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.mk-order-confirm p { margin: 0; font-size: 13px; }
+.mk-order-confirm .btn { height: 36px; padding: 0 14px; border-radius: 8px; font-size: 13px; }
+@media (max-width: 640px) {
+  .mk-order-cancel, .mk-order-confirm { width: 100%; }
+}

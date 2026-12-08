@@ -61,6 +61,7 @@
       case "view-sale": openViewSaleModal(act.dataset.id, act); break;
       case "view-expense": openViewExpenseModal(act.dataset.id, act); break;
       case "credit-records": location.hash = "#/records"; break;
+      case "credit-retry": crState.status = "idle"; loadCredit(); break;
       case "bank-connect": bankConnect(act); break;
       case "bank-retry": bkState.status = "idle"; loadBank(); break;
       case "bank-txns": openTxnModal(act.dataset.id, act); break;

@@ -122,9 +122,9 @@
     const res = Number(o.reserved_quantity) || 0, target = Number(o.target_quantity) || 0, min = Number(o.min_threshold) || 0;
     const pct = (n) => (target ? Math.min(100, (n / target) * 100) : 0).toFixed(1);
     const unit = String(o.base_unit_name || "unit").toLowerCase();
-    const met = String(o.status).toUpperCase() === "THRESHOLD_MET";
+    const met = ["THRESHOLD_MET", "MET"].includes(String(o.status).toUpperCase());
     const art = spProdArt(o, i);
-    const farmers = o.farmers_count != null ? o.farmers_count : o.participants_count != null ? o.participants_count : "—";
+    const farmers = o.farmers_joined != null ? o.farmers_joined : o.farmers_count != null ? o.farmers_count : o.participants_count != null ? o.participants_count : "—";
     return `<tr>
       <td><div class="spd-prod"><span class="spd-thumb spp-${art.tone}">${art.svg}</span><div><b>${esc(o.product_name || "Product")}</b><span>${esc(spMoney(o.discounted_price_per_unit).replace(/\.00$/, ""))} / ${esc(unit)}</span></div></div></td>
       <td>${esc(String(spText(o.location)))}</td>
@@ -138,20 +138,30 @@
 
   function spDashboard(p) {
     if (p.onboarding_status !== "APPROVED") return `<section class="sp">${spBanner(p)}</section>`;
-    spEnsure("products", "offers");
-    const loads = [spLoadState("products"), spLoadState("offers")];
-    const failed = ["products", "offers"].find((k) => spLoadState(k).status === "error");
+    spEnsure("dashboard", "offers");
+    const loads = [spLoadState("dashboard"), spLoadState("offers")];
+    const failed = ["dashboard", "offers"].find((k) => spLoadState(k).status === "error");
     if (failed) return `<div class="state-card err" role="alert">${icon("alert", 28)}<h2>We could not load your dashboard</h2><p>${esc(spLoadState(failed).error)}</p><button class="btn pill" type="button" data-action="sp-reload" data-key="${failed}">Try again</button></div>`;
     if (loads.some((l) => l.status !== "ready")) return spSkeleton();
 
-    const products = DEV ? spDemoRows("products") : spRows("products");
     const offers = DEV ? spDemoRows("offers") : spRows("offers");
-    const live = offers.filter((o) => ["OPEN", "THRESHOLD_MET"].includes(String(o.status).toUpperCase()));
-    const units = live.reduce((a, o) => a + (Number(o.reserved_quantity) || 0), 0);
-    const revenue = live.reduce((a, o) => a + (Number(o.reserved_quantity) || 0) * (Number(o.discounted_price_per_unit) || 0), 0);
+    const live = offers.filter((o) => ["OPEN", "THRESHOLD_MET", "MET"].includes(String(o.status).toUpperCase()));
+    let activeProducts, liveCount, units, revenue;
+    if (DEV) { // demo mode works the totals out from the sample rows
+      activeProducts = spDemoRows("products").filter((x) => x.is_active !== false).length;
+      liveCount = live.length;
+      units = live.reduce((a, o) => a + (Number(o.reserved_quantity) || 0), 0);
+      revenue = live.reduce((a, o) => a + (Number(o.reserved_quantity) || 0) * (Number(o.discounted_price_per_unit) || 0), 0);
+    } else { // the server gives the totals
+      const d = state.supplier.dashboard || {};
+      activeProducts = Number(d.active_products) || 0;
+      liveCount = Number(d.live_offers) || 0;
+      units = Number(d.total_units_reserved) || 0;
+      revenue = Number(d.pending_revenue) || 0;
+    }
     const stats = [
-      ["inventory", "Active Products", fmtInt(products.filter((x) => x.is_active !== false).length), "In your catalogue"],
-      ["market", "Live Bulk Offers", fmtInt(live.length), "Open or threshold met"],
+      ["inventory", "Active Products", fmtInt(activeProducts), "In your catalogue"],
+      ["market", "Live Bulk Offers", fmtInt(liveCount), "Open or threshold met"],
       ["profile", "Total Units Reserved", fmtInt(units), "Across live bulk offers"],
       ["wallet", "Pending Revenue", spMoney(revenue).replace(/\.00$/, ""), "Value of live reservations"],
     ];
@@ -185,11 +195,16 @@
     if (p.onboarding_status !== "APPROVED") return `<section class="sp">${spBanner(p)}</section>`;
     if (page === "sup-products") return location.hash.split("/")[2] === "new" ? spNewProductPage() : spProductsPage();
     if (page === "sup-listings") return location.hash.split("/")[2] === "new" ? spNewListingPage() : spListingsPage();
-    if (page === "sup-offers") return location.hash.split("/")[2] === "new" ? spNewOfferPage() : spOffersPage();
+    if (page === "sup-offers") {
+      const sub = location.hash.split("/")[2];
+      return sub === "new" ? spNewOfferPage() : sub ? spOfferOrdersPage(sub) : spOffersPage();
+    }
     return comingSoon(title);
   }
 
   const SP_RESOURCES = {
+    // The overview numbers come from the server: { active_products, live_offers, total_units_reserved, pending_revenue, live_offers_list }.
+    dashboard: { noun: "dashboard", list: () => AgroAPI.supplierDashboard() },
     products: {
       type: "sup_product", noun: "product",
       list: () => AgroAPI.listSupplierProducts(),
@@ -257,6 +272,8 @@
   }
 
   function spReload(key) {
+    // The dashboard totals depend on products and offers, so reload them the next time it is shown.
+    if (key === "products" || key === "offers") spLoadState("dashboard").status = "idle";
     spLoad(key);
     spRefresh();
   }
@@ -479,7 +496,7 @@
   /* ---------- Bulk Offers page: status tabs + offers table ---------- */
   const SP_OFFER_TABS = [["OPEN", "Open"], ["THRESHOLD_MET", "Threshold Met"], ["CLOSED", "Closed"], ["CANCELLED", "Cancelled"]];
   let spOfferTab = "OPEN";
-  const spOfferStatus = (o) => { const st = String(o.status || "OPEN").toUpperCase(); return st === "EXPIRED" ? "CLOSED" : st; };
+  const spOfferStatus = (o) => { const st = String(o.status || "OPEN").toUpperCase(); return st === "EXPIRED" ? "CLOSED" : st === "MET" ? "THRESHOLD_MET" : st; };
 
   function spBoRow(o, i) {
     const res = Number(o.reserved_quantity) || 0, target = Number(o.target_quantity) || 0, min = Number(o.min_threshold) || 0;
@@ -487,7 +504,7 @@
     const unit = String(o.base_unit_name || "unit").toLowerCase();
     const st = spOfferStatus(o), label = (SP_OFFER_TABS.find((t) => t[0] === st) || [0, spTypeLabel(st)])[1];
     const art = spProdArt(o, i);
-    const farmers = o.farmers_count != null ? o.farmers_count : o.participants_count != null ? o.participants_count : "—";
+    const farmers = o.farmers_joined != null ? o.farmers_joined : o.farmers_count != null ? o.farmers_count : o.participants_count != null ? o.participants_count : "—";
     const orig = o.original_price != null && o.original_price !== "" ? ` &middot; <s>${esc(spMoney(o.original_price).replace(/\.00$/, ""))}</s>` : "";
     const live = st === "OPEN" || st === "THRESHOLD_MET";
     return `<tr>
@@ -497,7 +514,7 @@
       <td>${esc(String(farmers))}</td>
       <td>${live ? esc(spTimeLeft(o.expiry_date)) : "&mdash;"}</td>
       <td><span class="spd-status${st === "THRESHOLD_MET" ? " met" : live ? "" : " off"}">${esc(label)}</span></td>
-      <td><button class="spo-view" type="button" data-action="sp-edit" data-type="sup_offer" data-id="${esc(String(o.id))}" aria-label="View ${esc(o.product_name || "offer")}">View</button></td>
+      <td><button class="spo-view" type="button" data-action="sp-edit" data-type="sup_offer" data-id="${esc(String(o.id))}" aria-label="View ${esc(o.product_name || "offer")}">View</button> <a class="spo-view" href="#/sup-offers/${esc(String(o.id))}" style="display:inline-block;margin-left:6px;text-decoration:none" aria-label="Orders for ${esc(o.product_name || "offer")}">Orders</a></td>
     </tr>`;
   }
 
@@ -523,6 +540,132 @@
       ${body}
     </section>`;
   }
+
+  /* ---------- Orders on one offer: who reserved, who paid, and marking goods received ---------- */
+  // GET /api/marketplace/supplier/orders/?offer_id=N -> reservations on this supplier's offers.
+  // POST /api/group-orders/{group_order_id}/receive/ { quantity_delivered, notes } records the delivery.
+  const spOrd = { offerId: "", status: "idle", rows: [], error: "" };
+
+  function spDemoOrders() {
+    const row = (id, name, email, farm, qty, status, pay, amt) => ({ id, quantity: qty, status, payment_status: pay, payment_amount: amt, payment_reference: pay === "PAID" ? "PAY-" + id : "",
+      created_at: new Date(Date.now() - id * 36e5 * 7).toISOString(), group_order: { id: 5, offer: 1, reserved_quantity: "320.00", status: "THRESHOLD_MET" }, user: { email, full_name: name }, farm: { id, name: farm } });
+    return [row(101, "John Doe", "john@example.com", "Greenfield Farm", "50.00", "PAID", "PAID", "375000.00"), row(102, "Amaka Obi", "amaka@example.com", "Obi Poultry", "30.00", "RESERVED", "PENDING", null), row(103, "Tunde Bello", "tunde@example.com", "Bello Farms", "20.00", "CANCELLED", "PENDING", null)];
+  }
+
+  async function spLoadOrders(offerId, quiet) {
+    if (spOrd.status === "loading") return;
+    spOrd.offerId = String(offerId);
+    if (!quiet || !spOrd.rows.length) { spOrd.status = "loading"; spRefresh(); }
+    try {
+      spOrd.rows = DEV ? spDemoOrders() : await AgroAPI.listSupplierOrders(offerId);
+      spOrd.status = "ready"; spOrd.error = "";
+    } catch (err) {
+      spOrd.status = "error";
+      spOrd.error = (err && err.message) || "We could not load the orders on this offer.";
+    }
+    spRefresh();
+  }
+
+  function spOrderRow(r) {
+    const u = r.user || {}, f = r.farm || {}, st = String(r.status || "").toUpperCase(), pay = String(r.payment_status || "").toUpperCase();
+    const when = r.created_at ? new Date(r.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "\u2014";
+    const paid = pay === "PAID" || st === "PAID" || st === "RECEIVED";
+    const amt = r.payment_amount != null && r.payment_amount !== "" ? spMoney(r.payment_amount).replace(/\.00$/, "") : "\u2014";
+    return `<tr>
+      <td><b>${esc(u.full_name || u.email || "Farmer")}</b>${u.full_name && u.email ? `<br><span class="spd-muted">${esc(u.email)}</span>` : ""}</td>
+      <td>${esc(f.name || "\u2014")}</td>
+      <td>${fmtInt(Number(r.quantity) || 0)}</td>
+      <td>${paid ? esc(amt) : `<span class="spd-muted">Not paid</span>`}${r.payment_reference ? `<br><span class="spd-muted">${esc(r.payment_reference)}</span>` : ""}</td>
+      <td><span class="spd-status${st === "PAID" || st === "RECEIVED" ? " met" : st === "CANCELLED" ? " off" : ""}">${esc(spTypeLabel(st) || st)}</span></td>
+      <td>${esc(when)}</td>
+    </tr>`;
+  }
+
+  function spOfferOrdersPage(offerId) {
+    if (spOrd.offerId !== String(offerId) || spOrd.status === "idle") { spOrd.rows = spOrd.offerId !== String(offerId) ? [] : spOrd.rows; setTimeout(() => spLoadOrders(offerId), 0); }
+    spEnsure("offers");
+    const offer = (DEV ? spDemoRows("offers") : spRows("offers")).find((o) => String(o.id) === String(offerId));
+    const back = `<a class="spd-all" href="#/sup-offers">&larr; Back to bulk offers</a>`;
+    const title = offer ? offer.product_name : `Offer #${offerId}`;
+    let body;
+    if (spOrd.status === "error") body = `<div class="state-card err" role="alert">${icon("alert", 28)}<h2>We could not load these orders</h2><p>${esc(spOrd.error)}</p><button class="btn pill" type="button" data-sp="orders-retry" data-id="${esc(String(offerId))}">Try again</button></div>`;
+    else if (spOrd.status !== "ready" || spOrd.offerId !== String(offerId)) body = spSkeleton();
+    else if (!spOrd.rows.length) body = `<div class="state-card">${icon("inbox", 28)}<h2>No orders yet</h2><p>When farmers reserve this offer, their orders show up here.</p></div>`;
+    else {
+      const paidRows = spOrd.rows.filter((r) => String(r.status).toUpperCase() === "PAID");
+      const paidQty = paidRows.reduce((a, r) => a + (Number(r.quantity) || 0), 0);
+      const receivedQty = spOrd.rows.filter((r) => String(r.status).toUpperCase() === "RECEIVED").reduce((a, r) => a + (Number(r.quantity) || 0), 0);
+      const recv = paidRows.length ? `<button class="btn spp-new" type="button" data-sp="recv-open" data-qty="${paidQty}">Mark goods received</button>` : "";
+      body = `<div class="spd-card">
+        <div class="spd-head"><div><h2>${fmtInt(spOrd.rows.length)} order${spOrd.rows.length === 1 ? "" : "s"}</h2><p class="spd-muted">${fmtInt(paidQty)} paid and waiting for delivery${receivedQty ? ` \u00b7 ${fmtInt(receivedQty)} received` : ""}</p></div>${recv}</div>
+        <div class="spd-scroll"><table><thead><tr><th>Farmer</th><th>Farm</th><th>Quantity</th><th>Payment</th><th>Status</th><th>Ordered</th></tr></thead><tbody>${spOrd.rows.map(spOrderRow).join("")}</tbody></table></div>
+      </div>`;
+    }
+    return `<section class="spd">
+      <div class="spd-over"><div>${back}<h1>${esc(title)}</h1><p class="spd-muted">Orders on this bulk offer.</p></div></div>
+      ${body}
+    </section>`;
+  }
+
+  function spOpenReceiveModal(qty, trigger) {
+    modalTrigger = trigger || document.activeElement;
+    $("#modal-root").innerHTML = `
+      <div class="backdrop" id="backdrop">
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+          <button class="close" type="button" data-close aria-label="Close">${icon("x", 18)}</button>
+          <h2 id="modal-title">Mark goods received</h2>
+          <p class="sub">Confirm how much you delivered to the farmers who paid on this offer.</p>
+          <form id="sp-recv-form" novalidate>
+            <div class="field" data-name="quantity_delivered">
+              <label for="sp-recv-qty">Quantity delivered</label>
+              <div class="control"><input id="sp-recv-qty" name="quantity_delivered" type="number" inputmode="decimal" min="0" step="any" value="${esc(String(qty || ""))}" autocomplete="off"></div>
+              <p class="error" id="sp-recv-qty-err" role="alert"></p>
+            </div>
+            <div class="field" data-name="notes">
+              <label for="sp-recv-notes">Notes (optional)</label>
+              <div class="control"><textarea id="sp-recv-notes" name="notes" rows="3" maxlength="500" placeholder="e.g. Delivered to warehouse B"></textarea></div>
+            </div>
+            <p class="form-error" id="sp-recv-err" role="alert" hidden></p>
+            <div class="actions"><button class="btn ghost" type="button" data-close>Cancel</button><button class="btn" type="submit" id="sp-recv-btn">Confirm delivery</button></div>
+          </form>
+        </div>
+      </div>`;
+    document.body.style.overflow = "hidden";
+    const i = $("#sp-recv-qty"); if (i) i.focus();
+  }
+
+  async function spSubmitReceive(form) {
+    const qtyEl = form.elements.quantity_delivered, qErr = $("#sp-recv-qty-err"), top = $("#sp-recv-err"), btn = $("#sp-recv-btn");
+    const setErr = (m) => { qErr.textContent = m || ""; qtyEl.closest(".field").classList.toggle("invalid", !!m); };
+    top.hidden = true; setErr("");
+    const qty = parseFloat(qtyEl.value);
+    if (!Number.isFinite(qty) || qty <= 0) { setErr("Enter the quantity you delivered."); qtyEl.focus(); return; }
+    const groupId = (spOrd.rows.find((r) => r.group_order && r.group_order.id != null) || {}).group_order;
+    if (!groupId && !DEV) { top.textContent = "We could not find the group order for this offer. Reload the page and try again."; top.hidden = false; return; }
+    btn.disabled = true; btn.textContent = "Saving\u2026";
+    try {
+      if (DEV) { await delay(500); spOrd.rows.forEach((r) => { if (String(r.status).toUpperCase() === "PAID") r.status = "RECEIVED"; }); }
+      else await AgroAPI.receiveGroupOrder(groupId.id, { quantity_delivered: String(qty), notes: form.elements.notes.value.trim() });
+      closeModal();
+      toast("Delivery recorded.");
+      if (DEV) spRefresh(); else spLoadOrders(spOrd.offerId, true);
+    } catch (err) {
+      if (!$("#sp-recv-form")) return;
+      btn.disabled = false; btn.textContent = "Confirm delivery";
+      const f = (err && err.fields) || {};
+      if (f.quantity_delivered) { setErr([].concat(f.quantity_delivered)[0]); qtyEl.focus(); }
+      else { top.textContent = (err && err.message) || "We could not record the delivery. Please try again."; top.hidden = false; }
+    }
+  }
+
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-sp]"); if (!b) return;
+    if (b.dataset.sp === "orders-retry") { spOrd.status = "idle"; spLoadOrders(b.dataset.id); }
+    else if (b.dataset.sp === "recv-open") spOpenReceiveModal(b.dataset.qty, b);
+  });
+  document.addEventListener("submit", (e) => {
+    if (e.target && e.target.id === "sp-recv-form") { e.preventDefault(); spSubmitReceive(e.target); }
+  });
 
   const SP_BUSINESS_TYPES = [["FEED", "Feed"], ["CHICKS", "Chicks and hatchery"], ["VACCINES", "Vaccines and medicine"], ["EQUIPMENT", "Equipment"], ["OTHER", "Other"]];
 

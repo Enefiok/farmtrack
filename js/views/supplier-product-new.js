@@ -3,7 +3,7 @@
    so the sidebar, navbar and router are untouched. */
 "use strict";
 
-const NP_MAX_FILES = 5, NP_MAX_MB = 5;
+const NP_MAX_FILES = 1, NP_MAX_MB = 5; // the backend takes one image per product
 let npFiles = [];
 let npSaving = false;
 
@@ -29,9 +29,9 @@ function spNewProductPage() {
       ${field("description", "Description", `<textarea id="np-desc" rows="4"></textarea>`, "np-desc")}
       ${field("base_unit", "Base unit", `<select id="np-unit"><option value="">Loading units…</option></select>`, "np-unit")}
       <div class="np-drop" id="np-drop">
-        <label for="np-files">Choose or drop images</label>
-        <input id="np-files" type="file" accept="image/*" multiple>
-        <small class="np-hint">Up to ${NP_MAX_FILES} images, ${NP_MAX_MB}MB each. Optional.</small>
+        <label for="np-files">Choose or drop an image</label>
+        <input id="np-files" type="file" accept="image/*">
+        <small class="np-hint">One image, up to ${NP_MAX_MB}MB. Optional.</small>
         <small class="nl-err" id="np-file-err" role="alert"></small>
         <div class="np-previews" id="np-previews"></div>
       </div>
@@ -74,7 +74,8 @@ function npAddFiles(list) {
   Array.from(list).forEach((f) => {
     if (!/^image\//.test(f.type)) { msg = "Only image files are allowed."; return; }
     if (f.size > NP_MAX_MB * 1048576) { msg = `Each image must be under ${NP_MAX_MB}MB.`; return; }
-    if (npFiles.length >= NP_MAX_FILES) { msg = `You can add up to ${NP_MAX_FILES} images.`; return; }
+    if (NP_MAX_FILES === 1) npFiles = []; // choosing another image replaces the first
+    else if (npFiles.length >= NP_MAX_FILES) { msg = `You can add up to ${NP_MAX_FILES} images.`; return; }
     npFiles.push(f);
   });
   if (err) err.textContent = msg;

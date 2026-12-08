@@ -199,6 +199,7 @@
 
   function marketplaceView() {
     setTimeout(loadMarket, 0); // fetch after the page is on screen
+    if (mkState.tab === "orders") setTimeout(() => mkLoadOrders(true), 0);
     return `<section class="mk">
       <div class="mk-head">
         <h1>Marketplace</h1>
@@ -384,7 +385,7 @@
           <button class="close" type="button" data-close aria-label="Close">${icon("x", 18)}</button>
           <span class="mk-done-ico" aria-hidden="true">${icon("check", 18)}</span>
           <h2 id="modal-title">You\u2019re in! ${esc(mkQty(qty))}${unit} reserved</h2>
-          <p class="mk-done-sub">Your place in this group is saved on this device. You\u2019ll only pay once the group reaches its minimum.</p>
+          <p class="mk-done-sub">Your place in this group is saved. You\u2019ll only pay once the group reaches its minimum.</p>
           ${o.target ? `<div class="mk-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${o.target}" aria-valuenow="${reserved}"><i class="p" style="width:${pct}%"></i></div>
           <p class="mk-done-count">${esc(mkQty(reserved))}/${esc(mkQty(o.target))}${unit} reserved</p>` : ""}
           <button class="btn mk-done-btn" type="button" data-mk="view-reservation">View My Reservation</button>
@@ -395,15 +396,17 @@
   }
 
   // "View My Reservation": closes the window. Point this at your My Group Orders page when it exists.
-  // payNow: point this at the payment flow when the API has one (there is no pay endpoint for group orders yet).
-  const MK_HOOKS = { viewReservation: () => mkSetTab("orders"), payNow: () => toast("Payment for group orders is coming soon.") };
+  const MK_HOOKS = { viewReservation: () => mkSetTab("orders") };
   document.addEventListener("click", (e) => {
     if (!e.target.closest('[data-mk="view-reservation"]')) return;
     closeModal();
     if (MK_HOOKS.viewReservation) MK_HOOKS.viewReservation();
   });
 
-  // ---- My Group Orders: reservations are kept on this device (the API has no "list my orders" call yet) ----
+  // ---- My Group Orders: loaded from GET /api/group-orders/my-reservations/ ----
+  // Each reservation is { id, quantity, status (RESERVED | PAID | RECEIVED | CANCELLED), payment_status, group_order: { id, offer, reserved_quantity, status }, ... }.
+  // The localStorage list below is now used by ?demo=1 only.
+  const mkOrders = { status: "idle", rows: [], error: "", busy: "", confirm: "" }; // busy / confirm hold a reservation id
   const MK_STORE = "agroflow_reservations";
   const MK_DEMO_ORDERS = [
     { id: 9001, offerId: 1, title: "Layer Mash 25kg", unit: "25 kg bag", qty: 50, price: 7500, status: "RESERVED", at: new Date().toISOString() },
@@ -419,6 +422,89 @@
     try { localStorage.setItem(MK_STORE, JSON.stringify(list.slice(0, 100))); } catch (e) { /* storage full or blocked: the reservation is still on the server */ }
     mkPaintOrders();
   }
+  // Turns a server reservation (or a demo one) into the shape the cards use.
+  function mkNormOrder(r) {
+    const g = r.group_order || {};
+    const off = g.offer != null ? g.offer : r.offer != null ? r.offer : r.offerId;
+    const priceRaw = r.price_per_unit != null ? r.price_per_unit : r.discounted_price_per_unit != null ? r.discounted_price_per_unit : r.price;
+    return {
+      id: r.id,
+      offerId: off && typeof off === "object" ? off.id : off,
+      title: r.product_name || r.offer_title || r.title || g.product_name || (off && typeof off === "object" && off.product_name) || "",
+      qty: mkNum(r.quantity != null ? r.quantity : r.qty),
+      price: mkNum(priceRaw),
+      amount: mkNum(r.payment_amount != null ? r.payment_amount : r.total_amount),
+      status: String(r.status || "RESERVED").toUpperCase(),
+      ref: r.payment_reference || "",
+      groupStatus: String(g.status || "").toUpperCase(),
+      unit: r.unit || r.base_unit_name || "",
+    };
+  }
+
+  async function mkLoadOrders(quiet) {
+    if (mkOrders.status === "loading") return;
+    if (!quiet || !mkOrders.rows.length) { mkOrders.status = "loading"; mkPaintOrders(); }
+    try {
+      const rows = MK_DEMO ? mkLoadReservations() : await AgroAPI.listMyReservations();
+      mkOrders.rows = rows.map(mkNormOrder);
+      mkOrders.status = "ready"; mkOrders.error = "";
+    } catch (err) {
+      mkOrders.status = "error";
+      mkOrders.error = (err && err.message) || "We could not load your group orders.";
+    }
+    mkPaintOrders();
+  }
+
+  async function mkPay(id) {
+    const r = mkOrders.rows.find((x) => String(x.id) === String(id));
+    if (!r || mkOrders.busy) return;
+    mkOrders.busy = String(id); mkOrders.confirm = ""; mkPaintOrders();
+    try {
+      let res = null;
+      if (MK_DEMO) { await new Promise((ok) => setTimeout(ok, 600)); r.status = "PAID"; }
+      else res = await AgroAPI.payReservation(id);
+      mkOrders.busy = "";
+      mkShowPaid(r, res);
+      if (!MK_DEMO) { mkLoadOrders(true); loadMarket(); }
+    } catch (err) {
+      toast((err && err.message) || "The payment did not go through. Please try again.");
+    }
+    mkOrders.busy = ""; mkPaintOrders();
+  }
+
+  async function mkCancel(id) {
+    if (mkOrders.busy) return;
+    mkOrders.busy = String(id); mkOrders.confirm = ""; mkPaintOrders();
+    try {
+      if (MK_DEMO) { await new Promise((ok) => setTimeout(ok, 400)); const r = mkOrders.rows.find((x) => String(x.id) === String(id)); if (r) r.status = "CANCELLED"; }
+      else { await AgroAPI.cancelReservation(id); mkLoadOrders(true); loadMarket(); }
+      toast("Reservation cancelled.");
+    } catch (err) {
+      toast((err && err.message) || "We could not cancel that reservation. Please try again.");
+    }
+    mkOrders.busy = ""; mkPaintOrders();
+  }
+
+  // Success window after paying.
+  function mkShowPaid(r, res) {
+    const o = mkState.offers.find((x) => String(x.id) === String(r.offerId)) || null;
+    const title = r.title || (o && o.title) || "your order";
+    const amount = res && res.amount != null ? mkNum(res.amount) : r.amount != null ? r.amount : (r.price != null ? r.price * r.qty : (o && o.price != null && r.qty != null ? o.price * r.qty : null));
+    const ref = (res && res.payment_reference) || r.ref || "";
+    $("#modal-root").innerHTML = `
+      <div class="backdrop" id="backdrop">
+        <div class="modal mk-modal mk-done" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+          <button class="close" type="button" data-close aria-label="Close">${icon("x", 18)}</button>
+          <span class="mk-done-ico" aria-hidden="true">${icon("check", 18)}</span>
+          <h2 id="modal-title">Payment successful</h2>
+          <p class="mk-done-sub">${amount != null ? esc(mkMoney(amount)) + " paid for " : "Payment received for "}${esc(title)}.${ref ? ` Reference: ${esc(ref)}.` : ""}</p>
+          <button class="btn mk-done-btn" type="button" data-close>Done</button>
+        </div>
+      </div>`;
+    document.body.style.overflow = "hidden";
+    const b = $(".mk-done-btn"); if (b) b.focus();
+  }
+
   // Which sub-tab an order belongs to. Orders saved before statuses existed count as RESERVED (active).
   const MK_ORDER_TABS = [["active", "Active"], ["completed", "Completed"], ["cancelled", "Cancelled"]];
   function mkOrderGroup(r) {
@@ -430,39 +516,55 @@
   function mkOrderCard(r) {
     const o = mkState.offers.find((x) => String(x.id) === String(r.offerId)) || null;
     const group = mkOrderGroup(r), word = mkUnitWord(r.unit || (o && o.unit));
-    const total = r.price != null ? mkMoney(r.price * r.qty) : "";
-    const tag = group === "completed" ? "PAID" : group === "cancelled" ? "CANCELLED" : "RESERVED";
-    const img = o && o.image ? `<img src="${esc(o.image)}" alt="" loading="lazy">` : `<span class="mk-order-ico" aria-hidden="true">${icon(MARKET_CAT_ICON[(o && o.cat) || mkGuessCat(r.title)] || "market", 32)}</span>`;
+    const title = r.title || (o && o.title) || `Group order #${r.id}`;
+    const price = r.price != null ? r.price : o && o.price != null ? o.price : null;
+    const totalN = r.amount != null ? r.amount : price != null && r.qty != null ? price * r.qty : null;
+    const total = totalN != null ? mkMoney(totalN) : "";
+    const tag = r.status;
+    const img = o && o.image ? `<img src="${esc(o.image)}" alt="" loading="lazy">` : `<span class="mk-order-ico" aria-hidden="true">${icon(MARKET_CAT_ICON[(o && o.cat) || mkGuessCat(title)] || "market", 32)}</span>`;
     let progress = "";
     if (o && o.reserved != null && o.target > 0) {
-      const pct = mkProgress(o), met = o.min != null ? o.reserved >= o.min : o.reserved >= o.target;
+      const pct = mkProgress(o), metNow = o.min != null ? o.reserved >= o.min : o.reserved >= o.target;
       progress = `<div class="mk-order-prog"><div class="mk-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="${pct}% reserved"><i class="p" style="width:${pct}%"></i></div>
-        <p>${esc(mkQty(o.reserved))}/${esc(mkQty(o.target))}${word ? " " + esc(word) : ""} reserved${group === "active" ? ` \u00b7 ${met ? "Threshold met" : `Unlocks at ${esc(mkQty(o.min))}`}` : ""}</p></div>`;
+        <p>${esc(mkQty(o.reserved))}/${esc(mkQty(o.target))}${word ? " " + esc(word) : ""} reserved${group === "active" ? ` \u00b7 ${metNow ? "Threshold met" : `Unlocks at ${esc(mkQty(o.min))}`}` : ""}</p></div>`;
     }
-    const met = o && o.reserved != null && (o.min != null ? o.reserved >= o.min : true);
-    const action = group !== "active" ? "" : met
-      ? `<button class="btn mk-order-pay" type="button" data-mk="pay-now" data-id="${esc(r.id)}">Pay now</button>`
-      : `<button class="btn mk-order-pay" type="button" disabled title="You can pay once the group reaches its minimum">Pay now</button>`;
+    // Paying is open once the group has reached its minimum (the server says so on the group order, or the offer's own numbers show it).
+    const met = ["THRESHOLD_MET", "MET"].includes(r.groupStatus) || !!(o && o.reserved != null && (o.min != null ? o.reserved >= o.min : true));
+    const busy = String(mkOrders.busy) === String(r.id), confirming = String(mkOrders.confirm) === String(r.id);
+    let action = "";
+    if (r.status === "RESERVED") {
+      if (confirming) {
+        action = `<div class="mk-order-confirm" role="alert"><p>Cancel this reservation?</p><button class="btn ghost" type="button" data-mk="cancel-keep">Keep it</button><button class="btn" type="button" data-mk="cancel-yes" data-id="${esc(r.id)}">Yes, cancel</button></div>`;
+      } else {
+        const dis = busy || (mkOrders.busy ? true : false);
+        action = (met
+          ? `<button class="btn mk-order-pay" type="button" data-mk="pay-now" data-id="${esc(r.id)}"${dis ? " disabled" : ""}>${busy ? "Working\u2026" : "Pay now"}</button>`
+          : `<button class="btn mk-order-pay" type="button" disabled title="You can pay once the group reaches its minimum">Pay now</button>`)
+          + `<button class="btn ghost mk-order-cancel" type="button" data-mk="cancel-order" data-id="${esc(r.id)}"${dis ? " disabled" : ""}>Cancel</button>`;
+      }
+    }
     return `<article class="mk-order">
       <div class="mk-order-media">${img}</div>
       <div class="mk-order-main">
-        <h3>${esc(r.title)}</h3>
-        <p class="mk-order-line">${esc(mkQty(r.qty))}${word ? " " + esc(word) : ""}${total ? " \u00b7 " + esc(total) : ""}</p>
-        <span class="mk-order-tag mk-tag-${group}">${tag}</span>
+        <h3>${esc(title)}</h3>
+        <p class="mk-order-line">${r.qty != null ? esc(mkQty(r.qty)) : ""}${word ? " " + esc(word) : ""}${total ? " \u00b7 " + esc(total) : ""}</p>
+        <span class="mk-order-tag mk-tag-${group}">${esc(tag)}</span>
         ${progress}
       </div>
       ${action}
     </article>`;
   }
   function mkOrdersHTML() {
-    const all = mkLoadReservations();
+    const all = mkOrders.rows;
     const tabs = `<div class="mk-otabs" role="tablist" aria-label="Order status">${MK_ORDER_TABS.map(([k, l]) => `<button type="button" class="mk-otab" role="tab" data-mk="otab" data-otab="${k}" aria-selected="${mkState.otab === k}">${l}</button>`).join("")}</div>`;
+    if (mkOrders.status === "idle" || mkOrders.status === "loading") return tabs + loadingView();
+    if (mkOrders.status === "error") return tabs + `<div class="mk-empty">${icon("help", 28)}<h2>We could not load your group orders</h2><p>${esc(mkOrders.error)}</p><button class="btn ghost" type="button" data-mk="orders-retry">Retry</button></div>`;
     const list = all.filter((r) => mkOrderGroup(r) === mkState.otab);
     if (!list.length) {
       const none = !all.length;
       return tabs + `<div class="mk-empty"><h2>${none ? "No group orders yet" : "Nothing here"}</h2><p>${none ? "When you reserve in a group offer, it shows up here." : `You have no ${mkState.otab} orders.`}</p>${none ? `<button class="btn ghost" type="button" data-mk="tab" data-tab="browse">Browse offers</button>` : ""}</div>`;
     }
-    return tabs + `<div class="mk-orders">${list.map(mkOrderCard).join("")}</div><p class="mk-note">Reservations are saved on this device. You only pay once the group reaches its minimum.</p>`;
+    return tabs + `<div class="mk-orders">${list.map(mkOrderCard).join("")}</div><p class="mk-note">You only pay once the group reaches its minimum.</p>`;
   }
   function mkPaintOrders() { const el = $("#mk-orders"); if (el) el.innerHTML = mkOrdersHTML(); }
   function mkSetTab(tab) {
@@ -470,7 +572,7 @@
     mkState.tab = tab === "orders" ? "orders" : "browse";
     const b = $("#mk-browse"), o = $("#mk-orders"); if (!b || !o) return;
     b.hidden = mkState.tab !== "browse"; o.hidden = mkState.tab !== "orders";
-    if (mkState.tab === "orders") mkPaintOrders();
+    if (mkState.tab === "orders") { mkPaintOrders(); mkLoadOrders(true); }
     $$(".mk-tab").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === mkState.tab)));
   }
 
@@ -493,7 +595,11 @@
     if (k === "clear-filters") { mkState.cat = "all"; mkState.loc = "all"; mkState.open = ""; paintMarket(); return; }
     if (k === "tab") { mkSetTab(b.dataset.tab); return; }
     if (k === "otab") { mkState.otab = b.dataset.otab; mkPaintOrders(); return; }
-    if (k === "pay-now") { if (MK_HOOKS.payNow) MK_HOOKS.payNow(b.dataset.id); return; }
+    if (k === "pay-now") { mkPay(b.dataset.id); return; }
+    if (k === "cancel-order") { mkOrders.confirm = b.dataset.id; mkPaintOrders(); return; }
+    if (k === "cancel-keep") { mkOrders.confirm = ""; mkPaintOrders(); return; }
+    if (k === "cancel-yes") { mkCancel(b.dataset.id); return; }
+    if (k === "orders-retry") { mkOrders.status = "idle"; mkLoadOrders(); return; }
     if (k === "back") { mkCloseDetail(); return; }
     if (k === "qty-minus" || k === "qty-plus") {
       const inp = $("#mk-qty"); if (!inp) return;
@@ -520,7 +626,7 @@
       else await AgroAPI.joinGroupOrder({ offer_id: o.id, farm_id: state.farmId, quantity: qty });
       // Demo mode already added the quantity above; the live offer is refreshed below, so work out the new total here.
       const reservedNow = MK_DEMO ? o.reserved : (o.reserved || 0) + qty;
-      mkSaveReservation(o, qty);
+      if (MK_DEMO) { mkSaveReservation(o, qty); mkOrders.status = "idle"; } else mkLoadOrders(true);
       mkShowReserved(o, qty, reservedNow);
       if (MK_DEMO) paintMarket(); else loadMarket(); // refresh so the progress bar moves
     } catch (err) {
