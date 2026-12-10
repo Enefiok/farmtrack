@@ -339,8 +339,11 @@
         { name: "category", label: "Category", type: "select", placeholder: "Select category", required: true,
           options: [["FEED", "Feed & Nutrition"], ["VET", "Veterinary & Health"], ["EQUIPMENT", "Equipment & Housing"], ["OTHER", "Other"]] },
         { name: "description", label: "Description", type: "textarea", short: true, placeholder: "Describe your product" },
-        { name: "base_unit", label: "Base Unit", type: "select", placeholder: "Select unit", emptyText: "Loading units…", required: true,
+        { name: "base_unit", label: "Base Unit", type: "select", placeholder: "Select unit", required: true,
+          emptyText: "Loading units…",
           options: () => ((state.lookups && state.lookups.units) || []).map((u) => [u.id, u.name]) },
+        // NEW: product image (rendered as a file input by controlHTML in forms.js; uploaded as multipart)
+        { name: "image", label: "Product image", type: "file", accept: "image/*", placeholder: "Choose or drop an image" },
       ],
     },
     sup_listing: {
@@ -350,7 +353,9 @@
           options: () => ((state.supplier && state.supplier.products) || []).map((p) => [p.id, p.name]) },
         { name: "price_per_unit", label: "Price per Unit (₦)", type: "number", money: true, placeholder: "0.00", required: true, min: 0.01, step: "0.01" },
         { name: "stock_quantity", label: "Stock Quantity", type: "number", placeholder: "0", required: true, min: 0, step: "0.01" },
-        { name: "location", label: "Location", type: "text", placeholder: "e.g., Lagos, Nigeria", required: true, max: 255 },
+        // UPDATED: single "location" field split into delivery_state + city
+        { name: "delivery_state", label: "Delivery state", type: "text", placeholder: "e.g., Lagos", required: true, max: 100 },
+        { name: "city", label: "City", type: "text", placeholder: "e.g., Ikeja", max: 100 },
         { name: "available_from", label: "Available From", type: "date", required: true },
         { name: "available_until", label: "Available Until", type: "date", required: true, noDefault: true },
       ],
@@ -361,7 +366,7 @@
       title: "Create Bulk Offer", sub: "Offer a discount for bulk purchases", saved: "Bulk offer created.",
       fields: [
         { name: "listing", label: "Listing", type: "select", placeholder: "Select listing", emptyText: "Add a listing first", required: true,
-          options: () => ((state.supplier && state.supplier.listings) || []).map((l) => [l.id, `${l.product_name || "Product"} - ${l.location || ""}`]) },
+          options: () => ((state.supplier && state.supplier.listings) || []).map((l) => [l.id, `${l.product_name || "Product"} - ${l.city || l.delivery_state || l.location || ""}`]) },
         { name: "target_quantity", label: "Target Quantity", type: "number", placeholder: "Total quantity for discount", required: true, min: 1, step: "0.01" },
         { name: "min_threshold", label: "Minimum Threshold", type: "number", placeholder: "Minimum to activate offer", required: true, min: 1, step: "0.01" },
         { name: "discounted_price_per_unit", label: "Discounted Price (₦)", type: "number", money: true, placeholder: "0.00", required: true, min: 0.01, step: "0.01" },

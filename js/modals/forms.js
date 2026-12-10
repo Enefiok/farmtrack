@@ -107,6 +107,11 @@
     if (f.type === "number") {
       return `<div class="control"><input id="${id}" name="${f.name}" type="number" inputmode="decimal" min="${f.min ?? ""}" step="${f.step || (f.integer ? 1 : "any")}" placeholder="${esc(f.placeholder || "")}" autocomplete="off"></div>`;
     }
+    // NEW: file picker (used by the supplier "Product image" field). The chosen File is read in readValues.
+    if (f.type === "file") {
+      const accept = f.accept ? ` accept="${esc(f.accept)}"` : "";
+      return `<div class="control file"><input id="${id}" name="${f.name}" type="file"${accept} autocomplete="off"></div>`;
+    }
     const sugg = typeof f.suggest === "function" ? f.suggest() : f.suggest;
     const list = sugg ? `list="dl-${f.name}"` : "";
     const dl = sugg ? `<datalist id="dl-${f.name}">${sugg.map((o) => `<option value="${esc(o)}"></option>`).join("")}</datalist>` : "";
@@ -460,7 +465,8 @@
     if (preset && preset.defaults) {
       Object.entries(preset.defaults).forEach(([n, val]) => {
         const el = field(form, n);
-        if (el && val != null && val !== "") el.value = val;
+        // A file input can never be given a value from code (the browser throws), so it is skipped.
+        if (el && el.type !== "file" && val != null && val !== "") el.value = val;
       });
       refreshComputed(form, cur());
     }
@@ -546,6 +552,9 @@
     allFields(s).forEach((f) => {
       const el = field(form, f.name);
       if (!el) return;
+      // A file input keeps the real File object (or null when nothing was chosen). Reading .value would
+      // only give a fake "C:\fakepath\..." string and the upload would never contain the image.
+      if (f.type === "file") { v[f.name] = el.files && el.files[0] ? el.files[0] : null; return; }
       let val = String(el.value).trim();
       if (f.type === "number") val = val === "" ? "" : numVal(val);
       if (f.type === "checkbox") val = el.checked;
@@ -583,6 +592,11 @@
       const val = v[f.name];
       const empty = val === "" || val == null;
       if (f.required && empty) { errs[f.name] = f.type === "select" ? `Select ${f.label.toLowerCase()}.` : `${f.label} is required.`; return; }
+      // A chosen file must match the field's accept rule (only image/* is checked here).
+      if (f.type === "file" && !empty) {
+        if (f.accept === "image/*" && !/^image\//.test(String(val.type || ""))) errs[f.name] = "Choose an image file (JPG, PNG or WebP).";
+        return;
+      }
       if (f.max && !empty && String(val).length > f.max) errs[f.name] = `${f.label} must be ${f.max} characters or fewer.`;
       if (f.phone && !empty && !/^[+\d][\d\s\-()]{6,19}$/.test(String(val))) errs[f.name] = "Enter a valid phone number.";
       if (f.type === "number" && !empty) {
@@ -612,6 +626,7 @@
     const v = c[f.name];
     if (f.type === "computed") return f.fmt(v ?? 0);
     if (v === "" || v == null) return "—";
+    if (f.type === "file") return v.name || "—";
     if (f.type === "date") return fmtDate(v);
     if (f.type === "select") {
       const o = optsOf(f).find((x) => (Array.isArray(x) ? x[0] : x) === v);
@@ -688,16 +703,30 @@
       } else if (type === "sup_product" || type === "sup_listing" || type === "sup_offer") {
         // Supplier forms. __id is set by the Edit buttons (via preset.extra); it is not a backend field,
         // so it is removed from the body. With an id the record is updated (PATCH), otherwise it is created.
+        // image is the File chosen in the "Product image" field (sup_product only); it is also kept out of the
+        // body and sent separately, because it must travel as multipart form data, not JSON.
         // This branch must stay above the final else, or the generic api.create branch would catch these types.
-        const { __id, ...body } = clean;
+        const { __id, image, ...body } = clean;
         const cfg = {
           sup_product: { create: AgroAPI.createSupplierProduct, update: AgroAPI.updateSupplierProduct, reload: loadSupplierProducts },
           sup_listing: { create: AgroAPI.createSupplierListing, update: AgroAPI.updateSupplierListing, reload: loadSupplierListings },
           sup_offer:   { create: AgroAPI.createSupplierOffer,   update: AgroAPI.updateSupplierOffer,   reload: loadSupplierOffers },
         }[type];
-        if (__id) await cfg.update(__id, body); else await cfg.create(body);
+        if (typeof cfg.create !== "function") {
+          throw new Error("Supplier API method missing in api.js for " + type + ".");
+        }
+        if (__id) {
+          // Edit: the image is not sent on update (see updateSupplierProduct in api.js).
+          await cfg.update(__id, body);
+        } else if (type === "sup_product" && image) {
+          // createSupplierProduct(body, images) builds the multipart FormData itself.
+          await AgroAPI.createSupplierProduct(body, [image]);
+        } else {
+          await cfg.create(body);
+        }
         closeModal(); toast(s.saved);
-        cfg.reload().then(() => renderView());
+        // The reload helpers live in supplier.js. Whatever they return, the view is redrawn afterwards.
+        Promise.resolve(cfg.reload()).then(() => renderView(), () => renderView());
       } else {
         const recType = type === "sellbirds" ? "sales" : type;
         const payload = s.summary ? { ...clean, type: s.label, code: s.code, details: s.summary(clean) } : clean;
@@ -709,7 +738,9 @@
         closeModal(); toast(widened ? "Saved. Showing all records so you can see this one." : s.saved); renderView();
       }
     } catch (err) {
-      let msg = "We couldn't save this record. Please try again.";
+      // Show the real error text when there is one (for example "loadSupplierListings is not defined"),
+      // so a failed save never hides what actually went wrong.
+      let msg = (err && err.message) || "We couldn't save this record. Please try again.";
       if (err && err.name === "ApiError") {
         const map = s.errorMap || {};
         const entries = Object.entries(err.fields || {}).map(([k, m]) => [map[k] || k, m]);

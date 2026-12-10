@@ -1979,6 +1979,12 @@
     listMarketOffers: function () { return listAll("/api/marketplace/offers/"); },
     // Products carry supplier_name, category, base_unit_name and a nested "listings" array (with location).
     listMarketProducts: function () { return listAll("/api/marketplace/products/"); },
+     // Unified marketplace feed: direct listings + group offers, in one call.
+    listMarketBrowse: function () { return listAll("/api/marketplace/browse/"); },
+    // Direct "Buy Now" on a listing (no group). data = { listing_id, farm_id, quantity }.
+    buyListing: function (data) {
+      return request("POST", "/api/group-orders/buy/", { listing_id: toId(data.listing_id), farm_id: toId(data.farm_id), quantity: data.quantity });
+    },
 
     // --- Marketplace: supplier management (products, listings, bulk offers) ---
     // Paths follow the Phase 2 API doc. Create calls end in /create/; list, view, PATCH and DELETE use /{id}/.
@@ -2061,6 +2067,22 @@
     // Returns { score (null for now), completeness_percentage, evidence: [{ category, status }] }.
     // status is "Verified", "Self-reported" or "Missing".
     getCreditProfile: function (farmId) { return request("GET", "/api/farms/" + encodeURIComponent(farmId) + "/credit/"); },
+    // Fetch the Financial Health Report. Optional params: {days} or {a_start,a_end,b_start,b_end}
+    // days is one of 7, 30, 90, 180, 365. Custom dates are YYYY-MM-DD.
+    // Returns { trend, cashflow, comparison: { period_a, period_b, label_a, label_b, days, custom } }.
+    getCreditReport: async function (farmId, params) {
+      var qs = "";
+      if (params) {
+        var parts = [];
+        Object.keys(params).forEach(function (k) {
+          if (params[k] !== undefined && params[k] !== null && params[k] !== "") {
+            parts.push(encodeURIComponent(k) + "=" + encodeURIComponent(params[k]));
+          }
+        });
+        if (parts.length) qs = "?" + parts.join("&");
+      }
+      return numDeep(await request("GET", "/api/farms/" + encodeURIComponent(farmId) + "/credit/report/" + qs));
+    },
 
     // --- Banking ---
     listBankConnections: function (farmId) { return listAll("/api/banking/connections/?farm_id=" + encodeURIComponent(farmId)); },

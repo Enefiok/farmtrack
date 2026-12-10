@@ -26,6 +26,11 @@ function spNewProductPage() {
       <div class="nl-note">A product is the item itself. You’ll set the price, stock and delivery location when you create a Listing.</div>
       ${field("name", "Product name", `<input id="np-name" type="text" maxlength="255" autocomplete="off">`, "np-name")}
       ${field("category", "Category", `<select id="np-cat">${SP_PROD_CATS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>`, "np-cat")}
+      <div class="nl-f" data-np-f="custom_category" id="np-custom-cat-field" style="display:none">
+        <label for="np-custom-cat">Specify category</label>
+        <input id="np-custom-cat" type="text" maxlength="50" placeholder="What type of product is this?" autocomplete="off">
+        <small class="nl-err" role="alert"></small>
+      </div>
       ${field("description", "Description", `<textarea id="np-desc" rows="4"></textarea>`, "np-desc")}
       ${field("base_unit", "Base unit", `<select id="np-unit"><option value="">Loading units…</option></select>`, "np-unit")}
       <div class="np-drop" id="np-drop">
@@ -86,15 +91,23 @@ async function npCreate(btn) {
   if (npSaving) return;
   const v = (id) => document.getElementById(id).value;
   const name = v("np-name").trim();
+  const isOther = v("np-cat") === "OTHER";
+  const customCat = v("np-custom-cat").trim();
   const bad = [
     npSetError("name", name ? "" : "Enter the product name."),
     npSetError("base_unit", v("np-unit") ? "" : "Choose a base unit."),
+    npSetError("custom_category", !isOther || customCat ? "" : "Specify the category."),
   ];
   const formErr = document.getElementById("np-form-err");
   formErr.textContent = "";
   if (bad.some(Boolean)) return;
   const unitId = v("np-unit");
-  const body = { name, category: v("np-cat"), description: v("np-desc").trim(), base_unit: /^\d+$/.test(unitId) ? Number(unitId) : unitId };
+  // The backend category list is fixed (FEED, VET, EQUIPMENT, OTHER), so "Others" is still sent as OTHER.
+  // The name the supplier typed is kept at the start of the description so it is not lost.
+  // If your backend has a custom-category field, send customCat there instead.
+  let description = v("np-desc").trim();
+  if (isOther && customCat) description = description ? `Type: ${customCat}\n${description}` : `Type: ${customCat}`;
+  const body = { name, category: v("np-cat"), description, base_unit: /^\d+$/.test(unitId) ? Number(unitId) : unitId };
   npSaving = true; btn.disabled = true; btn.textContent = "Creating…";
   try {
     if (!DEV) await AgroAPI.createSupplierProduct(body, npFiles);
@@ -117,7 +130,15 @@ document.addEventListener("click", (e) => {
   if (b.dataset.np === "create") npCreate(b);
   else if (b.dataset.np === "rm") { npFiles.splice(Number(b.dataset.i), 1); npPaintPreviews(); }
 });
-document.addEventListener("change", (e) => { if (e.target.id === "np-files") { npAddFiles(e.target.files); e.target.value = ""; } });
+document.addEventListener("change", (e) => {
+  if (e.target.id === "np-files") { npAddFiles(e.target.files); e.target.value = ""; }
+  // Show the "Specify category" box only when Others is chosen.
+  if (e.target.id === "np-cat") {
+    const box = document.getElementById("np-custom-cat-field");
+    if (box) box.style.display = e.target.value === "OTHER" ? "" : "none";
+    if (e.target.value !== "OTHER") npSetError("custom_category", "");
+  }
+});
 ["dragover", "dragenter"].forEach((t) => document.addEventListener(t, (e) => { const d = e.target.closest && e.target.closest("#np-drop"); if (d) { e.preventDefault(); d.classList.add("over"); } }));
 ["dragleave", "drop"].forEach((t) => document.addEventListener(t, (e) => {
   const d = e.target.closest && e.target.closest("#np-drop");

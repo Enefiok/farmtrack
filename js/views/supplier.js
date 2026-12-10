@@ -127,7 +127,7 @@
     const farmers = o.farmers_joined != null ? o.farmers_joined : o.farmers_count != null ? o.farmers_count : o.participants_count != null ? o.participants_count : "—";
     return `<tr>
       <td><div class="spd-prod"><span class="spd-thumb spp-${art.tone}">${art.svg}</span><div><b>${esc(o.product_name || "Product")}</b><span>${esc(spMoney(o.discounted_price_per_unit).replace(/\.00$/, ""))} / ${esc(unit)}</span></div></div></td>
-      <td>${esc(String(spText(o.location)))}</td>
+      <td>${esc(String(spPlace(o)))}</td>
       <td><b>${fmtInt(res)}</b> <span class="spd-muted">/ ${fmtInt(target)} ${esc(unit)}s</span><div class="spd-bar"><i style="width:${pct(res)}%"></i><u style="left:${pct(min)}%"></u></div></td>
       <td>${esc(String(farmers))}</td>
       <td>${esc(spTimeLeft(o.expiry_date))}</td>
@@ -193,11 +193,11 @@
     if (page === "sup-profile") return spProfilePage(p);
     const title = Object.fromEntries(SUPPLIER_NAV)[page] || "Supplier";
     if (p.onboarding_status !== "APPROVED") return `<section class="sp">${spBanner(p)}</section>`;
-    if (page === "sup-products") return location.hash.split("/")[2] === "new" ? spNewProductPage() : spProductsPage();
-    if (page === "sup-listings") return location.hash.split("/")[2] === "new" ? spNewListingPage() : spListingsPage();
+    if (page === "sup-products") return spProductsPage();
+    if (page === "sup-listings") return spListingsPage();
     if (page === "sup-offers") {
       const sub = location.hash.split("/")[2];
-      return sub === "new" ? spNewOfferPage() : sub ? spOfferOrdersPage(sub) : spOffersPage();
+      return sub && sub !== "new" ? spOfferOrdersPage(sub) : spOffersPage();
     }
     return comingSoon(title);
   }
@@ -271,12 +271,19 @@
     return spLoad(key);
   }
 
+  // Reloads one list. Returns the load promise, so a caller can wait until the fresh rows are in.
   function spReload(key) {
     // The dashboard totals depend on products and offers, so reload them the next time it is shown.
     if (key === "products" || key === "offers") spLoadState("dashboard").status = "idle";
-    spLoad(key);
+    const done = spLoad(key);
     spRefresh();
+    return done;
   }
+
+  // Exposed for the forms.js save branch (sup_product / sup_listing / sup_offer).
+  const loadSupplierProducts = () => spReload("products");
+  const loadSupplierListings = () => spReload("listings");
+  const loadSupplierOffers = () => spReload("offers");
 
   let spEditingId = null;
 
@@ -284,7 +291,18 @@
     if (type === "sup_product") await spLoadUnits();
     else if (type === "sup_listing") await spEnsureReady("products");
     else if (type === "sup_offer") await spEnsureReady("listings");
-    if (record) { spEditingId = record.id; openModal(type, modalTrigger || document.activeElement, { defaults: { ...record } }); }
+    if (record) {
+      spEditingId = record.id;
+      // A nested object (for example product: { id, name }) is reduced to its id so the dropdown can select it.
+      const defaults = {};
+      Object.entries(record).forEach(([k, v]) => { defaults[k] = v && typeof v === "object" && v.id != null ? v.id : v; });
+      // __id in extra tells the forms.js save branch to update this record instead of creating a new one.
+      openModal(type, modalTrigger || document.activeElement, {
+        title: "Edit " + spTypeLabel(SP_RESOURCES[spKeyForType(type)].noun),
+        defaults,
+        extra: { __id: record.id },
+      });
+    }
     else { spEditingId = null; openModal(type); }
   }
 
@@ -329,7 +347,7 @@
       ${icon(iconKey || "inventory", 28)}
       <h2>No ${esc(noun)} yet</h2>
       <p>${esc(emptyText)}</p>
-      <button class="btn" type="button" ${type === "sup_product" ? 'data-nl="go" data-to="#/sup-products/new"' : type === "sup_offer" ? 'data-nl="go" data-to="#/sup-offers/new"' : `data-action="sp-add" data-type="${type}"`}>${icon("plus", 14)}${esc(addLabel)}</button>
+      <button class="btn" type="button" data-action="sp-add" data-type="${type}">${icon("plus", 14)}${esc(addLabel)}</button>
     </div>`;
   }
 
@@ -368,6 +386,11 @@
   const spText = (v) => (v === null || v === undefined || v === "" ? "—" : v);
   const spMoney = (v) => (v === null || v === undefined || v === "" ? "—" : fmtMoney(v));
   const spDate = (v) => (v ? fmtDate(v) : "—");
+  // A listing's place: "City, State" from the split fields, falling back to the old single location value.
+  const spPlace = (r) => {
+    const parts = [r && r.city, r && r.delivery_state].filter((x) => x !== null && x !== undefined && String(x).trim() !== "");
+    return parts.length ? parts.join(", ") : spText(r && r.location);
+  };
 
   /* ---------- Products page: card grid (search + category filter) ---------- */
   const spProdFilter = { q: "", cat: "" };
@@ -402,8 +425,13 @@
       const n = spListingCount(p);
       const meta = [p.base_unit_name, listingsReady ? `${n} listing${n === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
       const btn = (action, label) => `<button class="spp-btn" type="button" data-action="${action}" data-type="sup_product" data-id="${esc(String(p.id))}">${label}</button>`;
+      // The uploaded image replaces the drawn art when the product has one.
+      const imgUrl = p.image || p.image_url || "";
+      const artHTML = imgUrl
+        ? `<div class="spp-art"><img src="${esc(String(imgUrl))}" alt="${esc(p.name || "Product image")}" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block"></div>`
+        : `<div class="spp-art spp-${art.tone}">${art.svg}</div>`;
       return `<article class="spp-card">
-        <div class="spp-art spp-${art.tone}">${art.svg}</div>
+        ${artHTML}
         <div class="spp-body">
           <span class="spp-chip">${esc(spCatLabel(p.category))}</span>
           <h3>${esc(p.name || "Untitled product")}</h3>
@@ -439,7 +467,7 @@
     return `<section class="sp spp">
       <div class="spp-head">
         <div><h1>Products</h1><p>Manage the items in your product catalogue.</p></div>
-        <button class="btn spp-new" type="button" data-nl="go" data-to="#/sup-products/new">${icon("plus", 14)}New Product</button>
+        <button class="btn spp-new" type="button" data-action="sp-add" data-type="sup_product">${icon("plus", 14)}New Product</button>
       </div>
       ${body}
     </section>`;
@@ -459,7 +487,7 @@
     spEnsure("listings", "products");
     const load = spLoadState("listings");
     const rows = DEV ? spDemoListings() : spRows("listings");
-    const add = `<button class="btn" type="button" data-nl="go" data-to="#/sup-listings/new">${icon("plus", 14)}New Listing</button>`;
+    const add = `<button class="btn" type="button" data-action="sp-add" data-type="sup_listing">${icon("plus", 14)}New Listing</button>`;
     const groups = new Map();
     rows.forEach((l) => {
       const ref = l.product && typeof l.product === "object" ? l.product.id : l.product != null ? l.product : l.product_id;
@@ -471,13 +499,18 @@
     const card = (g, i) => {
       const first = g.rows[0], name = first.product_name || g.product.name || "Product";
       const art = spProdArt({ category: g.product.category || first.category }, i);
+      // The real product image replaces the drawn art when the product has one.
+      const imgUrl = g.product.image_url || g.product.image || first.product_image || "";
+      const thumb = imgUrl
+        ? `<span class="spd-thumb" style="overflow:hidden"><img src="${esc(String(imgUrl))}" alt="${esc(name)}" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;border-radius:inherit"></span>`
+        : `<span class="spd-thumb spp-${art.tone}">${art.svg}</span>`;
       return `<div class="spd-card spl-card">
-        <div class="spd-head spl-title"><span class="spd-thumb spp-${art.tone}">${art.svg}</span><h2>${esc(name)}</h2></div>
+        <div class="spd-head spl-title">${thumb}<h2>${esc(name)}</h2></div>
         <div class="spd-scroll"><table><thead><tr><th>Location</th><th>Price / unit</th><th>Stock</th><th>Availability</th><th>Status</th><th></th></tr></thead>
         <tbody>${g.rows.map((l) => {
           const unit = String(l.base_unit_name || g.product.base_unit_name || "unit").toLowerCase();
           const status = l.status ? spTypeLabel(l.status) : l.available_until && new Date(`${l.available_until}T23:59:59`) < new Date() ? "Expired" : "Active";
-          return `<tr><td>${esc(String(spText(l.location)))}</td>
+          return `<tr><td>${esc(String(spPlace(l)))}</td>
             <td>${esc(spMoney(l.price_per_unit).replace(/\.00$/, ""))}</td>
             <td>${l.stock_quantity != null && l.stock_quantity !== "" ? `${fmtInt(Number(l.stock_quantity))} ${esc(unit)}s` : "—"}</td>
             <td>${esc(String(spText(l.available_from)))} &rarr; ${esc(String(spText(l.available_until)))}</td>
@@ -509,7 +542,7 @@
     const live = st === "OPEN" || st === "THRESHOLD_MET";
     return `<tr>
       <td><div class="spd-prod"><span class="spd-thumb spp-${art.tone}">${art.svg}</span><div><b>${esc(o.product_name || "Product")}</b><span>${esc(spMoney(o.discounted_price_per_unit).replace(/\.00$/, ""))} / ${esc(unit)}${orig}</span></div></div></td>
-      <td><span class="spo-loc">${icon("pin", 15)}${esc(String(spText(o.location)))}</span></td>
+      <td><span class="spo-loc">${icon("pin", 15)}${esc(String(spPlace(o)))}</span></td>
       <td><b>${fmtInt(res)}</b> <span class="spd-muted">/ ${fmtInt(target)} ${esc(unit)}s</span><div class="spd-bar"><i style="width:${pct(res)}%"></i><u style="left:${pct(min)}%"></u></div></td>
       <td>${esc(String(farmers))}</td>
       <td>${live ? esc(spTimeLeft(o.expiry_date)) : "&mdash;"}</td>
@@ -522,7 +555,7 @@
     spEnsure("offers");
     const load = spLoadState("offers");
     const rows = DEV ? spDemoRows("offers") : spRows("offers");
-    const add = `<button class="btn spp-new" type="button" data-nl="go" data-to="#/sup-offers/new">${icon("plus", 14)}New Bulk Offer</button>`;
+    const add = `<button class="btn spp-new" type="button" data-action="sp-add" data-type="sup_offer">${icon("plus", 14)}New Bulk Offer</button>`;
     const count = (k) => rows.filter((o) => spOfferStatus(o) === k).length;
     const tabs = `<div class="spo-tabs" role="tablist" aria-label="Offer status">${SP_OFFER_TABS.map(([k, l]) =>
       `<button class="spo-tab${k === spOfferTab ? " on" : ""}" type="button" role="tab" aria-selected="${k === spOfferTab}" data-action="sp-offer-tab" data-tab="${k}">${l} <small>${count(k)}</small></button>`).join("")}</div>`;
