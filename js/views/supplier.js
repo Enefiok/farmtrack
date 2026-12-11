@@ -1,7 +1,9 @@
 /* js/views/supplier.js - the "My Supplier Business" workspace.
    Data comes from GET /api/suppliers/profile/ (AgroAPI.getSupplierProfile). The profile has onboarding_status
    (PENDING, APPROVED, REJECTED) and is_verified (boolean). With ?demo=1 a sample approved, verified supplier is shown instead.
-   Products, Listings and Bulk Offers use the /api/marketplace/supplier/ endpoints through AgroAPI. */
+   Products, Listings and Bulk Offers use the /api/marketplace/supplier/ endpoints through AgroAPI.
+   FIX: Bulk Offers rows (and the dashboard's Live Bulk Offers rows) now show the real product photo.
+   They used to always draw the placeholder icon. See spOfferImage() and spOfferThumb(). */
 "use strict";
 
   const spTypeLabel = (t) => String(t || "").toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -118,6 +120,26 @@
     return d ? `${d}d ${h % 24}h left` : h ? `${h}h left` : "Under 1h left";
   }
 
+  // The product photo of an offer. The API sends it under several key names (image_url, product_image_url, image,
+  // product_image), so read all of them. Only real URLs are accepted (http, https, root-relative or data).
+  function spOfferImage(o) {
+    const u = String((o && (o.image_url || o.product_image_url || o.image || o.product_image)) || "").trim();
+    return /^(https?:|\/|data:image\/)/i.test(u) ? u : "";
+  }
+
+  // Thumbnail for an offer row. The drawn icon stays underneath, and the photo sits on top of it.
+  // If the photo fails to load, spImgFallback() hides it and the icon shows again.
+  function spOfferThumb(o, art) {
+    const url = spOfferImage(o);
+    if (!url) return `<span class="spd-thumb spp-${art.tone}">${art.svg}</span>`;
+    return `<span class="spd-thumb spp-${art.tone}" style="position:relative;overflow:hidden">${art.svg}<img class="spd-img" src="${esc(url)}" alt="${esc(o.product_name || "Product image")}" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;border-radius:inherit"></span>`;
+  }
+  // img error events do not bubble, so listen in the capture phase.
+  document.addEventListener("error", (e) => {
+    const t = e.target;
+    if (t && t.classList && t.classList.contains("spd-img")) t.style.display = "none";
+  }, true);
+
   function spOfferRow(o, i) {
     const res = Number(o.reserved_quantity) || 0, target = Number(o.target_quantity) || 0, min = Number(o.min_threshold) || 0;
     const pct = (n) => (target ? Math.min(100, (n / target) * 100) : 0).toFixed(1);
@@ -126,7 +148,7 @@
     const art = spProdArt(o, i);
     const farmers = o.farmers_joined != null ? o.farmers_joined : o.farmers_count != null ? o.farmers_count : o.participants_count != null ? o.participants_count : "—";
     return `<tr>
-      <td><div class="spd-prod"><span class="spd-thumb spp-${art.tone}">${art.svg}</span><div><b>${esc(o.product_name || "Product")}</b><span>${esc(spMoney(o.discounted_price_per_unit).replace(/\.00$/, ""))} / ${esc(unit)}</span></div></div></td>
+      <td><div class="spd-prod">${spOfferThumb(o, art)}<div><b>${esc(o.product_name || "Product")}</b><span>${esc(spMoney(o.discounted_price_per_unit).replace(/\.00$/, ""))} / ${esc(unit)}</span></div></div></td>
       <td>${esc(String(spPlace(o)))}</td>
       <td><b>${fmtInt(res)}</b> <span class="spd-muted">/ ${fmtInt(target)} ${esc(unit)}s</span><div class="spd-bar"><i style="width:${pct(res)}%"></i><u style="left:${pct(min)}%"></u></div></td>
       <td>${esc(String(farmers))}</td>
@@ -296,6 +318,16 @@
       // A nested object (for example product: { id, name }) is reduced to its id so the dropdown can select it.
       const defaults = {};
       Object.entries(record).forEach(([k, v]) => { defaults[k] = v && typeof v === "object" && v.id != null ? v.id : v; });
+      // Listing location: an empty country counts as Nigeria (the backend default). For any other country the
+      // saved state goes into the typed "State / Region" box, and the Nigerian state dropdown stays empty.
+      if (type === "sup_listing") {
+        const country = String(record.country || "").trim() || "Nigeria";
+        defaults.country = country;
+        if (country !== "Nigeria") {
+          defaults.delivery_state_other = record.delivery_state || "";
+          defaults.delivery_state = "";
+        }
+      }
       // __id in extra tells the forms.js save branch to update this record instead of creating a new one.
       openModal(type, modalTrigger || document.activeElement, {
         title: "Edit " + spTypeLabel(SP_RESOURCES[spKeyForType(type)].noun),
@@ -386,10 +418,25 @@
   const spText = (v) => (v === null || v === undefined || v === "" ? "—" : v);
   const spMoney = (v) => (v === null || v === undefined || v === "" ? "—" : fmtMoney(v));
   const spDate = (v) => (v ? fmtDate(v) : "—");
-  // A listing's place: "City, State" from the split fields, falling back to the old single location value.
+  // A place to show for a listing or an offer.
+  // - Listings send city, delivery_state and country. Their "location" is only the old raw value, so the split
+  //   fields come first: "City, State", plus the country when it is not Nigeria.
+  // - Offers (Bulk Offers page and the dashboard) send only "location", already formatted by the backend
+  //   (country included for non-Nigeria listings), so it is shown as it is.
+  // - An old listing with only the legacy location gets the country added the same way the backend does it.
+  // Nothing at all gives the dash.
   const spPlace = (r) => {
-    const parts = [r && r.city, r && r.delivery_state].filter((x) => x !== null && x !== undefined && String(x).trim() !== "");
-    return parts.length ? parts.join(", ") : spText(r && r.location);
+    const has = (x) => x !== null && x !== undefined && String(x).trim() !== "";
+    if (!r) return spText("");
+    const country = has(r.country) ? String(r.country).trim() : "";
+    const abroad = country !== "" && country !== "Nigeria";
+    const parts = [r.city, r.delivery_state].filter(has).map((x) => String(x).trim());
+    if (parts.length) return (abroad ? parts.concat(country) : parts).join(", ");
+    if (has(r.location)) {
+      const loc = String(r.location).trim();
+      return abroad && !loc.toLowerCase().endsWith(country.toLowerCase()) ? `${loc}, ${country}` : loc;
+    }
+    return abroad ? country : spText("");
   };
 
   /* ---------- Products page: card grid (search + category filter) ---------- */
@@ -433,7 +480,7 @@
       return `<article class="spp-card">
         ${artHTML}
         <div class="spp-body">
-          <span class="spp-chip">${esc(spCatLabel(p.category))}</span>
+          <span class="spp-chip">${esc(p.display_category || spCatLabel(p.category))}</span>
           <h3>${esc(p.name || "Untitled product")}</h3>
           <p>${esc(meta)}</p>
           <div class="spp-actions">${btn("sp-edit", "Edit")}${btn("sp-delete", "Archive")}</div>
@@ -500,7 +547,7 @@
       const first = g.rows[0], name = first.product_name || g.product.name || "Product";
       const art = spProdArt({ category: g.product.category || first.category }, i);
       // The real product image replaces the drawn art when the product has one.
-      const imgUrl = g.product.image_url || g.product.image || first.product_image || "";
+      const imgUrl = g.product.image_url || g.product.image || first.product_image_url || first.product_image || "";
       const thumb = imgUrl
         ? `<span class="spd-thumb" style="overflow:hidden"><img src="${esc(String(imgUrl))}" alt="${esc(name)}" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;border-radius:inherit"></span>`
         : `<span class="spd-thumb spp-${art.tone}">${art.svg}</span>`;
@@ -541,7 +588,7 @@
     const orig = o.original_price != null && o.original_price !== "" ? ` &middot; <s>${esc(spMoney(o.original_price).replace(/\.00$/, ""))}</s>` : "";
     const live = st === "OPEN" || st === "THRESHOLD_MET";
     return `<tr>
-      <td><div class="spd-prod"><span class="spd-thumb spp-${art.tone}">${art.svg}</span><div><b>${esc(o.product_name || "Product")}</b><span>${esc(spMoney(o.discounted_price_per_unit).replace(/\.00$/, ""))} / ${esc(unit)}${orig}</span></div></div></td>
+      <td><div class="spd-prod">${spOfferThumb(o, art)}<div><b>${esc(o.product_name || "Product")}</b><span>${esc(spMoney(o.discounted_price_per_unit).replace(/\.00$/, ""))} / ${esc(unit)}${orig}</span></div></div></td>
       <td><span class="spo-loc">${icon("pin", 15)}${esc(String(spPlace(o)))}</span></td>
       <td><b>${fmtInt(res)}</b> <span class="spd-muted">/ ${fmtInt(target)} ${esc(unit)}s</span><div class="spd-bar"><i style="width:${pct(res)}%"></i><u style="left:${pct(min)}%"></u></div></td>
       <td>${esc(String(farmers))}</td>

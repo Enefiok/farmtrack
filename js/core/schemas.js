@@ -50,6 +50,21 @@
     ]
   };
 
+  // Delivery states for supplier listings: the 36 states plus FCT, alphabetical.
+  const NIGERIAN_STATES = list("Abia", "Adamawa", "Akwa Ibom", "Anambra", "Bauchi", "Bayelsa", "Benue", "Borno", "Cross River", "Delta",
+    "Ebonyi", "Edo", "Ekiti", "Enugu", "FCT", "Gombe", "Imo", "Jigawa", "Kaduna", "Kano", "Katsina", "Kebbi", "Kogi", "Kwara", "Lagos",
+    "Nasarawa", "Niger", "Ogun", "Ondo", "Osun", "Oyo", "Plateau", "Rivers", "Sokoto", "Taraba", "Yobe", "Zamfara");
+
+  // Countries for supplier listings. Nigeria first (the default), then the rest alphabetically.
+  // The backend stores the name as plain text (no fixed choices), so a saved country that is not in this
+  // list still opens correctly: the country field is marked keepUnknown.
+  const COUNTRIES = list("Nigeria", "Benin", "Botswana", "Burkina Faso", "Cameroon", "Côte d'Ivoire", "Egypt", "Ethiopia", "Gambia",
+    "Ghana", "Kenya", "Liberia", "Malawi", "Mali", "Morocco", "Niger", "Rwanda", "Senegal", "Sierra Leone", "South Africa", "Tanzania",
+    "Togo", "Uganda", "United Kingdom", "United States", "Zambia", "Zimbabwe");
+
+  // The country of a listing form's values. An empty value counts as Nigeria, matching the backend default.
+  const listingCountry = (v) => String((v && v.country) || "").trim() || "Nigeria";
+
   const FARM_CATALOG = [
     { value: "layers", group: "Poultry", title: "Egg production", desc: "Flocks, daily egg collection and egg sales.", keywords: "poultry chicken eggs layers hens", ready: true },
     { value: "broilers", group: "Poultry", title: "Meat birds", desc: "Broiler flocks raised for meat.", keywords: "poultry chicken broilers meat", ready: false },
@@ -338,6 +353,9 @@
         { name: "name", label: "Product Name", type: "text", placeholder: "e.g., Layer Mash 25kg", required: true, max: 255 },
         { name: "category", label: "Category", type: "select", placeholder: "Select category", required: true,
           options: [["FEED", "Feed & Nutrition"], ["VET", "Veterinary & Health"], ["EQUIPMENT", "Equipment & Housing"], ["OTHER", "Other"]] },
+        // Only for "Other": the supplier's own category name. validate() skips it while it is hidden.
+        { name: "custom_category", label: "Specify category", type: "text", placeholder: "What type of product is this?", required: true, max: 100,
+          when: (v) => v.category === "OTHER" },
         { name: "description", label: "Description", type: "textarea", short: true, placeholder: "Describe your product" },
         { name: "base_unit", label: "Base Unit", type: "select", placeholder: "Select unit", required: true,
           emptyText: "Loading units…",
@@ -353,9 +371,18 @@
           options: () => ((state.supplier && state.supplier.products) || []).map((p) => [p.id, p.name]) },
         { name: "price_per_unit", label: "Price per Unit (₦)", type: "number", money: true, placeholder: "0.00", required: true, min: 0.01, step: "0.01" },
         { name: "stock_quantity", label: "Stock Quantity", type: "number", placeholder: "0", required: true, min: 0, step: "0.01" },
+        // Location: country first, then the state (a dropdown for Nigeria, a text box elsewhere), then the city.
+        // keepUnknown: a saved value that is not in the list is added as an option, so editing never loses it.
+        { name: "country", label: "Country", type: "select", placeholder: "Select country", required: true, default: "Nigeria", options: COUNTRIES, keepUnknown: true },
         // UPDATED: single "location" field split into delivery_state + city
-        { name: "delivery_state", label: "Delivery state", type: "text", placeholder: "e.g., Lagos", required: true, max: 100 },
-        { name: "city", label: "City", type: "text", placeholder: "e.g., Ikeja", max: 100 },
+        { name: "delivery_state", label: "Delivery state", type: "select", placeholder: "Select state", required: true, options: NIGERIAN_STATES, keepUnknown: true,
+          when: (v) => listingCountry(v) === "Nigeria" },
+        // Helper for every other country. It is not a backend field: the forms.js save branch sends its value
+        // as delivery_state and removes it from the body. Two fields cannot share one name, hence the separate name.
+        { name: "delivery_state_other", label: "State / Region", type: "text", placeholder: "e.g., Greater Accra", required: true, max: 100,
+          when: (v) => listingCountry(v) !== "Nigeria" },
+        // remoteSuggest: suggestions are loaded from the server while typing (forms.js).
+        { name: "city", label: "City", type: "text", placeholder: "e.g., Ikeja", max: 100, remoteSuggest: "city" },
         { name: "available_from", label: "Available From", type: "date", required: true },
         { name: "available_until", label: "Available Until", type: "date", required: true, noDefault: true },
       ],
@@ -365,8 +392,9 @@
     sup_offer: {
       title: "Create Bulk Offer", sub: "Offer a discount for bulk purchases", saved: "Bulk offer created.",
       fields: [
+        // spPlace (js/views/supplier.js) gives "City, State" plus the country when it is not Nigeria.
         { name: "listing", label: "Listing", type: "select", placeholder: "Select listing", emptyText: "Add a listing first", required: true,
-          options: () => ((state.supplier && state.supplier.listings) || []).map((l) => [l.id, `${l.product_name || "Product"} - ${l.city || l.delivery_state || l.location || ""}`]) },
+          options: () => ((state.supplier && state.supplier.listings) || []).map((l) => [l.id, `${l.product_name || "Product"} - ${spPlace(l)}`]) },
         { name: "target_quantity", label: "Target Quantity", type: "number", placeholder: "Total quantity for discount", required: true, min: 1, step: "0.01" },
         { name: "min_threshold", label: "Minimum Threshold", type: "number", placeholder: "Minimum to activate offer", required: true, min: 1, step: "0.01" },
         { name: "discounted_price_per_unit", label: "Discounted Price (₦)", type: "number", money: true, placeholder: "0.00", required: true, min: 0.01, step: "0.01" },

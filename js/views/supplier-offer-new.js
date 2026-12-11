@@ -1,6 +1,6 @@
 /* js/views/supplier-offer-new.js - Supplier > Bulk Offers > Create Bulk Offer page (#/sup-offers/new).
    Load it AFTER js/views/supplier-listing-new.js. It reuses helpers from supplier.js (spEnsure, spRows, spLoadState,
-   spSkeleton, spReload, spProdArt) and the nl-* form styles, so the sidebar, navbar and router are untouched.
+   spSkeleton, spReload, spProdArt, spPlace) and the nl-* form styles, so the sidebar, navbar and router are untouched.
    The right-hand preview and the deal economics update live while the supplier types (no re-render, so nothing is lost). */
 "use strict";
 
@@ -20,8 +20,13 @@ function boSelected() {
   return sel ? boListings().find((l) => String(l.id) === sel.value) : null;
 }
 
-/* "Lagos, Ogun" -> "Lagos". The state is the last part of "City, State". */
-const boPlace = (l) => String((l && l.location) || "").split(",").pop().trim();
+/* The listing's full place, as spPlace in supplier.js gives it: "City, State", plus the country when it is not
+   Nigeria ("Accra, Greater Accra, Ghana"). It used to keep only the text after the last comma, so a listing
+   outside Nigeria showed "Delivers to Ghana". Returns "" when nothing is known, so the caller can fall back. */
+const boPlace = (l) => {
+  const p = spPlace(l || {});
+  return p === "—" ? "" : String(p);
+};
 const boUnit = (l) => String((l && l.base_unit_name) || "unit").toLowerCase();
 
 function boTimeLeft(dateStr) {
@@ -53,7 +58,7 @@ function spNewOfferPage() {
     </div>
     <div class="bo-grid">
       <div class="nl-card">
-        ${field("listing", "Listing", "", { id: "bo-listing", html: `<select id="bo-listing">${lists.map((l) => `<option value="${esc(String(l.id))}">${esc(`${l.product_name || "Product"} · ${l.location || ""} · ${boNaira(l.price_per_unit)}`)}</option>`).join("")}</select>` })}
+        ${field("listing", "Listing", "", { id: "bo-listing", html: `<select id="bo-listing">${lists.map((l) => `<option value="${esc(String(l.id))}">${esc(`${l.product_name || "Product"} · ${boPlace(l)} · ${boNaira(l.price_per_unit)}`)}</option>`).join("")}</select>` })}
         ${field("target", "Target quantity", "How many units must be reserved to complete the deal?", { id: "bo-target", html: `<input id="bo-target" type="number" min="1" step="1" inputmode="numeric" placeholder="e.g. 500">` })}
         ${field("min", "Minimum threshold", "The deal is cancelled if fewer than this are reserved by the deadline.", { id: "bo-min", html: `<input id="bo-min" type="number" min="1" step="1" inputmode="numeric" placeholder="e.g. 100">` })}
         ${field("price", "Discounted price per unit (₦)", "", { id: "bo-price", html: `<input id="bo-price" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00">` })}

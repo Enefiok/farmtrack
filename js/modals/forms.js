@@ -44,6 +44,17 @@
     });
   }
 
+  // Supplier listing: a state chosen or typed for one country does not belong to another, so changing the
+  // country empties both state fields and clears their error lines. Forms without these fields are untouched.
+  function clearStateFields(form) {
+    ["delivery_state", "delivery_state_other"].forEach((n) => {
+      const el = field(form, n);
+      if (!el) return;
+      el.value = "";
+      setError(n, "");
+    });
+  }
+
   /* =====================================================================
      ZERO-COST GUARD
      A feed, medication or vaccination entry is only useful for the finances if the item has a cost.
@@ -112,7 +123,8 @@
       const accept = f.accept ? ` accept="${esc(f.accept)}"` : "";
       return `<div class="control file"><input id="${id}" name="${f.name}" type="file"${accept} autocomplete="off"></div>`;
     }
-    const sugg = typeof f.suggest === "function" ? f.suggest() : f.suggest;
+    // A remoteSuggest field starts with an empty datalist that is filled while the user types.
+    const sugg = typeof f.suggest === "function" ? f.suggest() : f.suggest || (f.remoteSuggest ? [] : null);
     const list = sugg ? `list="dl-${f.name}"` : "";
     const dl = sugg ? `<datalist id="dl-${f.name}">${sugg.map((o) => `<option value="${esc(o)}"></option>`).join("")}</datalist>` : "";
     return `<div class="control"><input id="${id}" name="${f.name}" type="${f.type}" ${list} ${f.type === "number" ? `inputmode="decimal" min="${f.min ?? ""}" step="${f.step || (f.integer ? 1 : "any")}"` : ""} placeholder="${esc(f.placeholder || "")}" autocomplete="off">${dl}</div>`;
@@ -410,6 +422,32 @@
     setError(cfg.unit, "");
   }
 
+  /* ---------- Suggestions loaded from the server while typing ---------- */
+  // A schema field opts in with remoteSuggest: <source name>.
+  const REMOTE_SOURCES = { city: (q) => AgroAPI.listCitySuggestions(q) };
+  const remoteTimers = new Map();        // field name -> pending timer
+  const remoteSeqs = new Map();          // field name -> latest request number (ignores stale answers)
+
+  function onRemoteSuggest(form, s, input) {
+    const f = fieldOf(s, input.name);
+    const source = f && REMOTE_SOURCES[f.remoteSuggest];
+    if (!source) return;
+    const name = f.name;
+    const seq = (remoteSeqs.get(name) || 0) + 1;
+    remoteSeqs.set(name, seq);
+    clearTimeout(remoteTimers.get(name));
+    const dl = form.querySelector("#dl-" + name);
+    const q = input.value.trim();
+    if (!dl) return;
+    if (q.length < 2) { dl.innerHTML = ""; return; }
+    remoteTimers.set(name, setTimeout(async () => {
+      let names;
+      try { names = await source(q); } catch { return; } // suggestions are optional, so a failure is silent
+      if (seq !== remoteSeqs.get(name) || !form.isConnected) return;
+      dl.innerHTML = (names || []).filter((x) => x != null && String(x).trim() !== "").map((x) => `<option value="${esc(String(x))}"></option>`).join("");
+    }, 300));
+  }
+
   // preset (optional):
   //   { farm_type, farm_type_label } chosen in step 1 of "Create farm"
   //   { title, extra, defaults } used by "Sell Birds": a custom title, values merged into what is saved
@@ -466,7 +504,11 @@
       Object.entries(preset.defaults).forEach(([n, val]) => {
         const el = field(form, n);
         // A file input can never be given a value from code (the browser throws), so it is skipped.
-        if (el && el.type !== "file" && val != null && val !== "") el.value = val;
+        if (!el || el.type === "file" || val == null || val === "") return;
+        // A saved value that the dropdown does not offer is added, only for fields marked keepUnknown.
+        const def = fieldOf(cur(), n);
+        if (def && def.keepUnknown && ![...el.options].some((o) => o.value === String(val))) el.add(new Option(String(val), String(val)));
+        el.value = val;
       });
       refreshComputed(form, cur());
     }
@@ -477,7 +519,9 @@
 
     form.addEventListener("input", () => { refreshComputed(form, cur()); mountDeductPreview(form, cur()); });
     form.addEventListener("change", (e) => {
-      refreshComputed(form, cur()); // recalculates totals AND shows/hides when() fields (stockable toggle)
+      // Supplier listing: a new country empties both state fields before the visibility is refreshed.
+      if (e.target.name === "country") clearStateFields(form);
+      refreshComputed(form, cur()); // recalculates totals AND shows/hides when() fields (stockable toggle, country)
       mountDeductPreview(form, cur());
       if (e.target.name === "is_stockable") syncUnits(form, cur()).then(() => mountDeductPreview(form, cur()));
     });
@@ -487,6 +531,7 @@
     const onItemEvent = (e) => { if (watches(e.target.name)) syncUnits(form, cur()).then(() => mountDeductPreview(form, cur())); };
     form.addEventListener("change", onItemEvent);
     form.addEventListener("input", (e) => { if (watches(e.target.name, true)) onItemEvent(e); });
+    form.addEventListener("input", (e) => onRemoteSuggest(form, cur(), e.target));
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (saving || checking) return;
@@ -707,6 +752,22 @@
         // body and sent separately, because it must travel as multipart form data, not JSON.
         // This branch must stay above the final else, or the generic api.create branch would catch these types.
         const { __id, image, ...body } = clean;
+        // custom_category belongs to "Other" only. On create it is left out; on edit it is sent empty,
+        // so a name saved earlier is cleared when the category changes.
+        if (type === "sup_product" && body.category !== "OTHER") {
+          if (__id) body.custom_category = "";
+          else delete body.custom_category;
+        }
+        // Listing location. The backend has one delivery_state column: Nigeria fills it from the state dropdown,
+        // every other country from the typed "State / Region" box. Hidden fields are still in the collected
+        // values, so the country decides which one is sent. delivery_state_other is not a backend field.
+        // Applies to create and to PATCH alike.
+        if (type === "sup_listing") {
+          const country = listingCountry(body);
+          body.country = country;
+          body.delivery_state = country === "Nigeria" ? body.delivery_state : String(body.delivery_state_other || "").trim();
+          delete body.delivery_state_other;
+        }
         const cfg = {
           sup_product: { create: AgroAPI.createSupplierProduct, update: AgroAPI.updateSupplierProduct, reload: loadSupplierProducts },
           sup_listing: { create: AgroAPI.createSupplierListing, update: AgroAPI.updateSupplierListing, reload: loadSupplierListings },
@@ -742,7 +803,10 @@
       // so a failed save never hides what actually went wrong.
       let msg = (err && err.message) || "We couldn't save this record. Please try again.";
       if (err && err.name === "ApiError") {
-        const map = s.errorMap || {};
+        const map = { ...(s.errorMap || {}) };
+        // A listing outside Nigeria typed its state into delivery_state_other, so the backend's
+        // delivery_state error is shown under that box (the state dropdown is hidden for that country).
+        if (type === "sup_listing" && listingCountry(clean) !== "Nigeria") map.delivery_state = "delivery_state_other";
         const entries = Object.entries(err.fields || {}).map(([k, m]) => [map[k] || k, m]);
         const inForm = errEl.id === "form-error";
         const known = inForm ? entries.filter(([n]) => allFields(s).some((f) => f.name === n)) : [];

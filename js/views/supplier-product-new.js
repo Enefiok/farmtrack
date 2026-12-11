@@ -28,7 +28,7 @@ function spNewProductPage() {
       ${field("category", "Category", `<select id="np-cat">${SP_PROD_CATS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>`, "np-cat")}
       <div class="nl-f" data-np-f="custom_category" id="np-custom-cat-field" style="display:none">
         <label for="np-custom-cat">Specify category</label>
-        <input id="np-custom-cat" type="text" maxlength="50" placeholder="What type of product is this?" autocomplete="off">
+        <input id="np-custom-cat" type="text" maxlength="100" placeholder="What type of product is this?" autocomplete="off">
         <small class="nl-err" role="alert"></small>
       </div>
       ${field("description", "Description", `<textarea id="np-desc" rows="4"></textarea>`, "np-desc")}
@@ -102,12 +102,9 @@ async function npCreate(btn) {
   formErr.textContent = "";
   if (bad.some(Boolean)) return;
   const unitId = v("np-unit");
-  // The backend category list is fixed (FEED, VET, EQUIPMENT, OTHER), so "Others" is still sent as OTHER.
-  // The name the supplier typed is kept at the start of the description so it is not lost.
-  // If your backend has a custom-category field, send customCat there instead.
-  let description = v("np-desc").trim();
-  if (isOther && customCat) description = description ? `Type: ${customCat}\n${description}` : `Type: ${customCat}`;
-  const body = { name, category: v("np-cat"), description, base_unit: /^\d+$/.test(unitId) ? Number(unitId) : unitId };
+  const body = { name, category: v("np-cat"), description: v("np-desc").trim(), base_unit: /^\d+$/.test(unitId) ? Number(unitId) : unitId };
+  // The supplier's own category name is sent only for "Others".
+  if (isOther && customCat) body.custom_category = customCat;
   npSaving = true; btn.disabled = true; btn.textContent = "Creating…";
   try {
     if (!DEV) await AgroAPI.createSupplierProduct(body, npFiles);
@@ -116,7 +113,7 @@ async function npCreate(btn) {
     location.hash = "#/sup-products";
   } catch (err) {
     const shown = [];
-    Object.entries((err && err.fields) || {}).forEach(([k, m]) => { if (["name", "category", "description", "base_unit"].includes(k) && npSetError(k, [].concat(m)[0])) shown.push(k); });
+    Object.entries((err && err.fields) || {}).forEach(([k, m]) => { if (["name", "category", "custom_category", "description", "base_unit"].includes(k) && npSetError(k, [].concat(m)[0])) shown.push(k); });
     if (!shown.length) formErr.textContent = (err && err.message) || "We could not create this product. Please try again.";
     btn.disabled = false; btn.textContent = "Create Product";
   } finally {

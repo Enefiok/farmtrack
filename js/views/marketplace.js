@@ -2,16 +2,26 @@
    Data comes from GET /api/marketplace/browse/ (AgroAPI.listMarketBrowse). With ?demo=1 it shows sample items instead.
    Each item has a "kind" field: "listing" (Buy Now) or "offer" (Join Deal).
    Listings show price, stock, availability. Offers show progress bar, countdown, threshold.
-   Both create reservations that appear in My Group Orders. */
+   Both create reservations that appear in My Group Orders.
+   FIX: Uses "uid" (e.g. "listing-5" or "offer-3") as the unique key to prevent ID collisions
+   between ProductListing and BulkOffer tables.
+   FIX: "View My Order" now works. The old handler was registered in the bubble phase, but the
+   capture-phase [data-mk] handler below calls stopPropagation(), so it never fired. The
+   view-reservation action now lives inside the capture handler, and closing the modal no longer
+   depends on closeModal() being in scope.
+   FIX: Direct "Buy Now" orders are now recognised as direct. mkNormOrder accepts group_order as either an id or
+   an object, reads the flat fields the backend now sends (is_direct, offer_id, listing_id, group_status,
+   product_name, unit, price_per_unit), and orders are matched to their item by kind so a listing id can never
+   match an offer with the same id. Direct orders can be paid straight away. */
 "use strict";
 
   const MARKET_CATS = [["all", "All offers"], ["feed", "Feed"], ["chicks", "Chicks"], ["vaccines", "Vaccine"], ["equipment", "Equipment"], ["other", "Other"]];
   const MARKET_CAT_ICON = { feed: "feedBag", chicks: "chick", vaccines: "syringe", equipment: "drinker", other: "market" };
   let MK_DEMO = new URLSearchParams(location.search).has("demo");
   const MK_DEMO_ITEMS = [
-    { id: 1, kind: "offer", join_type: "group", join_ref: 1, product_name: "Topfeed Layer Mash", supplier_name: "Premier Feed Mills", supplier_is_verified: true, image_url: "", category: "feed", unit: "25 kg bag", location: "Abeokuta, Ogun", price: "18500", original_price: "20000", target_quantity: "1000", min_threshold: "300", reserved_quantity: "620", farmers_joined: 24, progress_percentage: 62, expiry_date: new Date(Date.now() + 2.5 * 864e5).toISOString(), terms_and_conditions: "Pay within 48 hours.", status: "OPEN", stock_quantity: null, available_from: null, available_until: null },
-    { id: 2, kind: "listing", join_type: "direct", join_ref: 2, product_name: "Day-old ISA Brown Chicks", supplier_name: "Zartech Hatchery", supplier_is_verified: true, image_url: "", category: "chicks", unit: "chick", location: "Ibadan, Oyo", price: "1800", original_price: null, target_quantity: null, min_threshold: null, reserved_quantity: null, farmers_joined: null, progress_percentage: null, expiry_date: null, terms_and_conditions: null, status: "ACTIVE", stock_quantity: "500", available_from: "2026-12-01", available_until: "2027-01-04" },
-    { id: 3, kind: "offer", join_type: "group", join_ref: 3, product_name: "Newcastle Disease Vaccine", supplier_name: "Kaduna Vet Supplies", supplier_is_verified: true, image_url: "", category: "vaccines", unit: "100-dose vial", location: "Chikun, Kaduna", price: "4500", original_price: "5000", target_quantity: "100", min_threshold: "30", reserved_quantity: "60", farmers_joined: 9, progress_percentage: 60, expiry_date: new Date(Date.now() + 4.5 * 864e5).toISOString(), terms_and_conditions: "", status: "OPEN", stock_quantity: null, available_from: null, available_until: null },
+    { id: 1, uid: "offer-1", kind: "offer", join_type: "group", join_ref: 1, product_name: "Topfeed Layer Mash", supplier_name: "Premier Feed Mills", supplier_is_verified: true, image_url: "", category: "feed", unit: "25 kg bag", location: "Abeokuta, Ogun", price: "18500", original_price: "20000", target_quantity: "1000", min_threshold: "300", reserved_quantity: "620", farmers_joined: 24, progress_percentage: 62, expiry_date: new Date(Date.now() + 2.5 * 864e5).toISOString(), terms_and_conditions: "Pay within 48 hours.", status: "OPEN", stock_quantity: null, available_from: null, available_until: null },
+    { id: 2, uid: "listing-2", kind: "listing", join_type: "direct", join_ref: 2, product_name: "Day-old ISA Brown Chicks", supplier_name: "Zartech Hatchery", supplier_is_verified: true, image_url: "", category: "chicks", unit: "chick", location: "Ibadan, Oyo", price: "1800", original_price: null, target_quantity: null, min_threshold: null, reserved_quantity: null, farmers_joined: null, progress_percentage: null, expiry_date: null, terms_and_conditions: null, status: "ACTIVE", stock_quantity: "500", available_from: "2026-12-01", available_until: "2027-01-04" },
+    { id: 3, uid: "offer-3", kind: "offer", join_type: "group", join_ref: 3, product_name: "Newcastle Disease Vaccine", supplier_name: "Kaduna Vet Supplies", supplier_is_verified: true, image_url: "", category: "vaccines", unit: "100-dose vial", location: "Chikun, Kaduna", price: "4500", original_price: "5000", target_quantity: "100", min_threshold: "30", reserved_quantity: "60", farmers_joined: 9, progress_percentage: 60, expiry_date: new Date(Date.now() + 4.5 * 864e5).toISOString(), terms_and_conditions: "", status: "OPEN", stock_quantity: null, available_from: null, available_until: null },
   ];
 
   // status: "idle" | "loading" | "ready" | "error"
@@ -36,8 +46,11 @@
     const exp = o.expiry_date ? new Date(o.expiry_date) : null;
     const title = o.product_name || "Item";
     const cat = MARKET_CAT_ICON[o.category] ? o.category : mkGuessCat(title);
+    const kind = o.kind || "listing";
+    // uid: unique key that prevents listing-5 vs offer-5 collision
+    const uid = o.uid || `${kind}-${o.id}`;
     return {
-      id: o.id, kind: o.kind || "listing", joinType: o.join_type || (o.kind === "offer" ? "group" : "direct"), joinRef: o.join_ref != null ? o.join_ref : o.id,
+      id: o.id, uid, kind, joinType: o.join_type || (kind === "offer" ? "group" : "direct"), joinRef: o.join_ref != null ? o.join_ref : o.id,
       title, supplier: o.supplier_name || "", verified: !!(o.supplier_is_verified || o.supplier_verified || o.verified),
       price, original: orig != null && price != null && orig > price ? orig : null,
       unit: o.unit || "", location: o.location || "", cat,
@@ -45,7 +58,7 @@
       paid: mkNum(o.paid_quantity), progress: mkNum(o.progress_percentage), joined: mkNum(o.farmers_joined != null ? o.farmers_joined : o.joined_count),
       expiry: exp && !isNaN(exp) ? exp : null, terms: o.terms_and_conditions || "", status: o.status || "",
       stock: mkNum(o.stock_quantity), from: o.available_from || null, until: o.available_until || null,
-      image: (function (u) { return /^(https?:|\/)/.test(u || "") ? u : ""; })(o.image_url || o.product_image_url || o.image || ""),
+      image: (function (u) { return /^(https?:|\/)/.test(u || "") ? u : ""; })(o.image_url || o.product_image_url || o.image || o.product_image || ""),
     };
   }
 
@@ -107,8 +120,9 @@
         <div class="mk-counts"><span>${mkQty(o.reserved || 0)} of ${mkQty(o.target)}${word ? " " + esc(word) : ""} reserved</span><span class="mk-pct">${pct}%</span></div>
         <div class="mk-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i class="p" style="width:${pct}%"></i></div>
         <div class="mk-counts mk-left"><span class="mk-leftn">${left === 0 ? "Fully reserved" : `${mkQty(left)}${word ? " " + esc(word) : ""} left!`}</span>${o.joined != null ? `<span>${icon("users", 13)} ${mkQty(o.joined)} joined</span>` : ""}</div>` : stockLine;
+    const catIcon = MARKET_CAT_ICON[o.cat] || "market";
     return `<article class="mk-card">
-      <div class="mk-media">${o.image ? `<img src="${esc(o.image)}" alt="" loading="lazy">` : `<span class="mk-media-ico" aria-hidden="true">${icon(MARKET_CAT_ICON[o.cat], 40)}</span>`}
+      <div class="mk-media">${o.image ? `<img src="${esc(o.image)}" alt="" loading="lazy">` : `<span class="mk-media-ico" aria-hidden="true">${icon(catIcon, 40)}</span>`}
         <span class="mk-badge">${esc(badge)}</span>${off > 0 ? `<span class="mk-save">Save ${off}%</span>` : ""}
       </div>
       <div class="mk-body">
@@ -120,7 +134,7 @@
           <span class="mk-loc">${o.location ? `${icon("pin", 14)}${esc(o.location)}` : ""}</span>
           ${isOffer && o.expiry ? `<span class="mk-when${ms < 864e5 ? " low" : ""}">${icon("clock", 14)}${esc(mkClosesText(o))}</span>` : ""}
         </div>
-        <button class="btn mk-join" type="button" data-mk="open" data-id="${esc(o.id)}">${isOffer ? (closed ? "View deal" : "Join Deal") : "Buy Now"}${icon("arrowRight", 16)}</button>
+        <button class="btn mk-join" type="button" data-mk="open" data-uid="${esc(o.uid)}">${isOffer ? (closed ? "View deal" : "Join Deal") : "Buy Now"}${icon("arrowRight", 16)}</button>
       </div>
     </article>`;
   }
@@ -196,7 +210,7 @@
     parts.push(`${m} ${m === 1 ? "min" : "mins"}`);
     return "Closes in " + parts.join(" ");
   }
-  function mkDetailItem() { return mkState.detail ? mkState.items.find((x) => String(x.id) === String(mkState.detail)) : null; }
+  function mkDetailItem() { return mkState.detail ? mkState.items.find((x) => x.uid === mkState.detail) : null; }
 
   function mkDetailHTML() {
     const o = mkDetailItem(); if (!o) return "";
@@ -207,7 +221,8 @@
     const noStock = !isOffer && o.stock != null && o.stock <= 0;
     const perSave = o.original && o.price != null ? o.original - o.price : 0;
     const qty = (isOffer ? left : o.stock) != null ? Math.min(1, (isOffer ? left : o.stock)) : 1;
-    const media = o.image ? `<img src="${esc(o.image)}" alt="${esc(o.title)}">` : `<span class="mk-dmedia-ico" aria-hidden="true">${icon(MARKET_CAT_ICON[o.cat], 72)}</span>`;
+    const catIcon = MARKET_CAT_ICON[o.cat] || "market";
+    const media = o.image ? `<img src="${esc(o.image)}" alt="${esc(o.title)}">` : `<span class="mk-dmedia-ico" aria-hidden="true">${icon(catIcon, 72)}</span>`;
     const progress = isOffer ? `
         <div class="mk-dprog">
           <p class="mk-dprog-n"><b>${esc(mkQty(o.reserved || 0))}</b>/${esc(mkQty(o.target))}${word ? " " + esc(word) : ""} reserved</p>
@@ -217,14 +232,14 @@
           ${o.expiry ? `<div class="mk-dclose">${icon("clock", 18)}<span id="mk-countdown">${esc(mkCountdown(o))}</span></div>` : ""}
         </div>` : `
         <div class="mk-dprog">
-          <p class="mk-dprog-n"><b>${o.stock != null ? esc(mkQty(o.stock)) : "—"}</b>${word ? " " + esc(word) : ""} in stock</p>
+          <p class="mk-dprog-n"><b>${o.stock != null ? esc(mkQty(o.stock)) : "\u2014"}</b>${word ? " " + esc(word) : ""} in stock</p>
           ${o.from ? `<p class="mk-dnote">Available ${esc(o.from)} to ${esc(o.until || "")}</p>` : ""}
         </div>`;
     const form = closed ? `<p class="mk-closed">This offer has closed.</p>`
       : full ? `<p class="mk-closed">This offer is fully reserved.</p>`
       : noStock ? `<p class="mk-closed">Out of stock right now.</p>`
       : o.price == null ? `<p class="mk-closed">Price on request. Contact the supplier.</p>`
-      : `<form id="offer-form" class="mk-dform" data-id="${esc(o.id)}" data-kind="${esc(o.kind)}" data-join="${esc(o.joinType)}" data-ref="${esc(o.joinRef)}" novalidate>
+      : `<form id="offer-form" class="mk-dform" data-uid="${esc(o.uid)}" data-id="${esc(o.id)}" data-kind="${esc(o.kind)}" data-join="${esc(o.joinType)}" data-ref="${esc(o.joinRef)}" novalidate>
           <div class="field" data-name="quantity">
             <label for="mk-qty">How many ${esc(word || "units")} would you like?</label>
             <div class="mk-qtybox"><button type="button" data-mk="qty-minus" aria-label="Reduce">\u2212</button><input id="mk-qty" name="quantity" type="number" inputmode="decimal" min="0" step="any" value="${qty}" autocomplete="off" aria-label="Quantity"><button type="button" data-mk="qty-plus" aria-label="Increase">+</button>${word ? `<span class="mk-qtyunit">${esc(word)}</span>` : ""}</div>
@@ -268,9 +283,9 @@
 
   let mkTimer = 0;
   function mkTick() { const el = $("#mk-countdown"), o = mkDetailItem(); if (!el || !o) { clearInterval(mkTimer); mkTimer = 0; return; } el.textContent = mkCountdown(o); }
-  function mkOpenDetail(id) {
-    if (!mkState.items.some((x) => String(x.id) === String(id))) return;
-    mkState.detail = String(id); mkState.open = "";
+  function mkOpenDetail(uid) {
+    if (!mkState.items.some((x) => x.uid === uid)) return;
+    mkState.detail = uid; mkState.open = "";
     if (mkState.tab !== "browse") mkSetTab("browse");
     mkPaintDetail();
     clearInterval(mkTimer); mkTimer = setInterval(mkTick, 30000);
@@ -280,13 +295,35 @@
 
   function mkUpdateTotal() {
     const f = $("#offer-form"), t = $("#mk-total"); if (!f || !t) return;
-    const o = mkState.items.find((x) => String(x.id) === f.dataset.id); if (!o || o.price == null) return;
+    const o = mkState.items.find((x) => x.uid === f.dataset.uid); if (!o || o.price == null) return;
     const q = mkNum(f.elements.quantity.value) || 0;
     t.textContent = mkMoney(q * o.price);
     const line = $("#mk-sum-line"); if (line) line.textContent = `${mkQty(q)}${mkUnitWord(o.unit) ? " " + mkUnitWord(o.unit) : ""} \u00d7 ${mkMoney(o.price)}`;
     const sv = $("#mk-sum-save"); if (sv && o.original) sv.textContent = `You save ${mkMoney(q * (o.original - o.price))} total`;
   }
   document.addEventListener("input", (e) => { if (e.target && e.target.id === "mk-qty") mkUpdateTotal(); });
+
+  // Closes the modal safely. Uses the app's closeModal() when it exists, otherwise clears the modal root by hand,
+  // so a missing or throwing closeModal() can never block the "View My Order" action.
+  function mkCloseModal() {
+    try { if (typeof closeModal === "function") { closeModal(); return; } } catch (e) { /* fall through to manual close */ }
+    const root = $("#modal-root"); if (root) root.innerHTML = "";
+    document.body.style.overflow = "";
+  }
+
+  // Closes the modal and shows the My Group Orders tab. If the marketplace view is not on screen
+  // (so the tab elements do not exist), it remembers the tab and navigates to the marketplace route,
+  // which then renders with the orders tab selected.
+  function mkViewOrders() {
+    mkCloseModal();
+    mkState.tab = "orders";
+    if (!$("#mk-browse") || !$("#mk-orders")) {
+      if (!/marketplace/.test(location.hash)) location.hash = "#/marketplace";
+      return;
+    }
+    mkSetTab("orders");
+    const v = $("#view"); if (v) v.scrollTop = 0; window.scrollTo(0, 0);
+  }
 
   function mkShowDone(o, qty, isOffer, reserved) {
     const unit = mkUnitWord(o.unit) ? ` ${esc(mkUnitWord(o.unit))}` : "";
@@ -306,32 +343,46 @@
     const b = $(".mk-done-btn"); if (b) b.focus();
   }
 
-  const MK_HOOKS = { viewReservation: () => mkSetTab("orders") };
-  document.addEventListener("click", (e) => {
-    if (!e.target.closest('[data-mk="view-reservation"]')) return;
-    closeModal(); if (MK_HOOKS.viewReservation) MK_HOOKS.viewReservation();
-  });
-
   // ---- My Group Orders (direct + group reservations) ----
   const mkOrders = { status: "idle", rows: [], error: "", busy: "", confirm: "" };
   const MK_STORE = "agroflow_reservations";
   const MK_DEMO_ORDERS = [{ id: 9001, offerId: 1, title: "Layer Mash 25kg", unit: "25 kg bag", qty: 50, price: 7500, status: "RESERVED", at: new Date().toISOString() }];
   function mkLoadReservations() { if (MK_DEMO && !localStorage.getItem(MK_STORE)) return MK_DEMO_ORDERS; try { const a = JSON.parse(localStorage.getItem(MK_STORE) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
-  function mkSaveReservation(o, qty) { const list = mkLoadReservations(); list.unshift({ id: Date.now(), offerId: o.id, title: o.title, supplier: o.supplier, unit: o.unit, qty, price: o.price, at: new Date().toISOString() }); try { localStorage.setItem(MK_STORE, JSON.stringify(list.slice(0, 100))); } catch (e) {} mkPaintOrders(); }
+  function mkSaveReservation(o, qty) { const list = mkLoadReservations(); list.unshift({ id: Date.now(), offerId: o.kind === "offer" ? o.id : null, listingId: o.kind === "listing" ? o.id : null, direct: o.kind === "listing", title: o.title, supplier: o.supplier, unit: o.unit, qty, price: o.price, at: new Date().toISOString() }); try { localStorage.setItem(MK_STORE, JSON.stringify(list.slice(0, 100))); } catch (e) {} mkPaintOrders(); }
 
   function mkNormOrder(r) {
-    const g = r.group_order || {};
-    const off = g.offer != null ? g.offer : r.offer != null ? r.offer : r.offerId;
-    const priceRaw = r.price_per_unit != null ? r.price_per_unit : r.discounted_price_per_unit != null ? r.discounted_price_per_unit : r.price;
+    // group_order can be a plain id (older API) or a nested object (newer API).
+    const g = r.group_order && typeof r.group_order === "object" ? r.group_order : {};
+    const pick = (...vals) => { for (const v of vals) if (v != null && v !== "") return v; return null; };
+    const idOf = (v) => (v && typeof v === "object" ? v.id : v);
+    const offerRaw = pick(r.offer_id, g.offer_id, g.offer, r.offer, r.offerId);
+    const listingRaw = pick(r.listing_id, g.listing_id, g.listing, r.listing, r.listingId);
+    const offerId = idOf(offerRaw), listingId = idOf(listingRaw);
+    const flag = pick(r.is_direct, r.direct, g.is_direct);
+    const direct = flag != null ? !!flag : (offerId == null && listingId != null);
+    const priceRaw = pick(r.price_per_unit, r.discounted_price_per_unit, r.price);
     return {
-      id: r.id, offerId: off && typeof off === "object" ? off.id : off,
-      title: r.product_name || r.offer_title || r.title || g.product_name || (off && typeof off === "object" && off.product_name) || "",
+      id: r.id, offerId, listingId, direct,
+      title: pick(r.product_name, r.offer_title, r.title, g.product_name, offerRaw && typeof offerRaw === "object" ? offerRaw.product_name : null, listingRaw && typeof listingRaw === "object" ? listingRaw.product_name : null) || "",
       qty: mkNum(r.quantity != null ? r.quantity : r.qty), price: mkNum(priceRaw),
       amount: mkNum(r.payment_amount != null ? r.payment_amount : r.total_amount),
       status: String(r.status || "RESERVED").toUpperCase(), ref: r.payment_reference || "",
-      groupStatus: String(g.status || "").toUpperCase(), unit: r.unit || r.base_unit_name || "",
-      direct: !g.offer && (g.listing || r.listing),
+      groupStatus: String(pick(r.group_status, g.status) || "").toUpperCase(), unit: pick(r.unit, r.base_unit_name, g.unit) || "",
     };
+  }
+
+  // Finds the marketplace item an order belongs to. Matches by kind so listing-5 never matches offer-5.
+  function mkOrderItem(r) {
+    if (r.direct) return r.listingId != null ? (mkState.items.find((x) => x.kind === "listing" && String(x.id) === String(r.listingId)) || null) : null;
+    return r.offerId != null ? (mkState.items.find((x) => x.kind === "offer" && String(x.id) === String(r.offerId)) || null) : null;
+  }
+
+  // Label shown on the order card. Direct buys are not "reserved" for a group, they are waiting for payment.
+  function mkOrderLabel(r) {
+    const st = String(r.status || "RESERVED").toUpperCase();
+    const nice = st.charAt(0) + st.slice(1).toLowerCase();
+    if (r.direct) return st === "RESERVED" ? "Direct: awaiting payment" : `Direct: ${nice.toLowerCase()}`;
+    return st === "RESERVED" ? "Reserved" : nice;
   }
 
   async function mkLoadOrders(quiet) {
@@ -370,7 +421,7 @@
   }
 
   function mkShowPaid(r, res) {
-    const o = mkState.items.find((x) => String(x.id) === String(r.offerId)) || null;
+    const o = mkOrderItem(r);
     const title = r.title || (o && o.title) || "your order";
     const amount = res && res.amount != null ? mkNum(res.amount) : r.amount != null ? r.amount : (r.price != null && r.qty != null ? r.price * r.qty : null);
     const ref = (res && res.payment_reference) || r.ref || "";
@@ -392,13 +443,14 @@
   function mkOrderGroup(r) { const st = String(r.status || "RESERVED").toUpperCase(); if (/CANCEL|REFUND|EXPIRED/.test(st)) return "cancelled"; if (/PAID|COMPLETE|DELIVER|RECEIVED/.test(st)) return "completed"; return "active"; }
 
   function mkOrderCard(r) {
-    const o = mkState.items.find((x) => String(x.id) === String(r.offerId)) || null;
+    const o = mkOrderItem(r);
     const group = mkOrderGroup(r), word = mkUnitWord(r.unit || (o && o.unit));
     const title = r.title || (o && o.title) || `Order #${r.id}`;
     const price = r.price != null ? r.price : o && o.price != null ? o.price : null;
     const totalN = r.amount != null ? r.amount : price != null && r.qty != null ? price * r.qty : null;
     const total = totalN != null ? mkMoney(totalN) : "";
-    const img = o && o.image ? `<img src="${esc(o.image)}" alt="" loading="lazy">` : `<span class="mk-order-ico" aria-hidden="true">${icon(MARKET_CAT_ICON[(o && o.cat) || mkGuessCat(title)] || "market", 32)}</span>`;
+    const catIcon = MARKET_CAT_ICON[(o && o.cat) || mkGuessCat(title)] || "market";
+    const img = o && o.image ? `<img src="${esc(o.image)}" alt="" loading="lazy">` : `<span class="mk-order-ico" aria-hidden="true">${icon(catIcon, 32)}</span>`;
     let progress = "";
     if (o && o.kind === "offer" && o.reserved != null && o.target > 0) {
       const pct = mkProgress(o), metNow = o.min != null ? o.reserved >= o.min : true;
@@ -416,7 +468,7 @@
     }
     return `<article class="mk-order">
       <div class="mk-order-media">${img}</div>
-      <div class="mk-order-main"><h3>${esc(title)}</h3><p class="mk-order-line">${r.qty != null ? esc(mkQty(r.qty)) : ""}${word ? " " + esc(word) : ""}${total ? " \u00b7 " + esc(total) : ""}</p><span class="mk-order-tag mk-tag-${group}">${esc(r.direct ? "Direct" : r.status)}</span>${progress}</div>
+      <div class="mk-order-main"><h3>${esc(title)}</h3><p class="mk-order-line">${r.qty != null ? esc(mkQty(r.qty)) : ""}${word ? " " + esc(word) : ""}${total ? " \u00b7 " + esc(total) : ""}</p><span class="mk-order-tag mk-tag-${group}">${esc(mkOrderLabel(r))}</span>${progress}</div>
       ${action}
     </article>`;
   }
@@ -445,13 +497,19 @@
 
   // CAPTURE-PHASE FIX: runs BEFORE any bubble-phase global handler (handlers.js),
   // so the navigation handler never sees these clicks. The trailing `true` is the key.
+  // Because this handler calls stopPropagation(), EVERY [data-mk] action must be handled here.
+  // (A separate bubble-phase listener for [data-mk] would never fire.)
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-mk]");
     if (!b) return;
     e.stopPropagation();
 
-    if (mkState.open && !e.target.closest(".mk-dd")) { mkState.open = ""; paintMarket(); }
     const k = b.dataset.mk;
+
+    // "View My Order" button inside the success modal
+    if (k === "view-reservation") { mkViewOrders(); return; }
+
+    if (mkState.open && !e.target.closest(".mk-dd")) { mkState.open = ""; paintMarket(); }
     if (k === "dd") { mkState.open = mkState.open === b.dataset.dd ? "" : b.dataset.dd; paintMarket(); return; }
     if (k === "dd-pick") { mkState[b.dataset.dd] = b.dataset.v; mkState.open = ""; paintMarket(); return; }
     if (k === "clear-filters") { mkState.cat = "all"; mkState.loc = "all"; mkState.open = ""; paintMarket(); return; }
@@ -463,19 +521,19 @@
     if (k === "cancel-yes") { mkCancel(b.dataset.id); return; }
     if (k === "orders-retry") { mkOrders.status = "idle"; mkLoadOrders(); return; }
     if (k === "back") { mkCloseDetail(); return; }
-    if (k === "open") { mkOpenDetail(b.dataset.id); return; }
+    if (k === "open") { mkOpenDetail(b.dataset.uid); return; }
     if (k === "qty-minus" || k === "qty-plus") {
       const inp = $("#mk-qty"); if (!inp) return;
-      const f = $("#offer-form"), o = mkState.items.find((x) => String(x.id) === f.dataset.id);
+      const f = $("#offer-form"), o = mkState.items.find((x) => x.uid === f.dataset.uid);
       const cap = o.kind === "offer" ? mkLeft(o) : o.stock;
       let n = (mkNum(inp.value) || 0) + (k === "qty-plus" ? 1 : -1);
       if (n < 0) n = 0; if (cap != null && n > cap) n = cap;
       inp.value = n || ""; mkUpdateTotal(); inp.focus();
     }
-  }, true); // <-- capture phase: runs before global bubble-phase handlers
+  }, true);
 
   async function submitJoin(form) {
-    const o = mkState.items.find((x) => String(x.id) === form.dataset.id); if (!o) return;
+    const o = mkState.items.find((x) => x.uid === form.dataset.uid); if (!o) return;
     const isOffer = o.kind === "offer";
     const input = form.elements.quantity, fieldErr = $("#mk-qty-err"), topErr = $("#mk-join-err"), btn = $("#mk-join-btn");
     const setFieldErr = (msg) => { fieldErr.textContent = msg || ""; input.closest(".field").classList.toggle("invalid", !!msg); };
@@ -503,4 +561,3 @@
     }
   }
   document.addEventListener("submit", (e) => { if (e.target && e.target.id === "offer-form") { e.preventDefault(); submitJoin(e.target); } });
-  

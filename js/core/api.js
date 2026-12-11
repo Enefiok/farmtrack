@@ -277,6 +277,13 @@
     return (Array.isArray(d) ? d : (d && (d.results || d.items || d.units)) || []);
   };
 
+  // A list of plain names (states, cities). Empty and null entries are dropped.
+  const nameList = function (d) {
+    return listOf(d)
+      .map(function (x) { return x == null ? "" : String(x).trim(); })
+      .filter(Boolean);
+  };
+
   const noList = function (err) {
     return err && (err.status === 404 || err.status === 405);
   };
@@ -1984,6 +1991,18 @@
     // Direct "Buy Now" on a listing (no group). data = { listing_id, farm_id, quantity }.
     buyListing: function (data) {
       return request("POST", "/api/group-orders/buy/", { listing_id: toId(data.listing_id), farm_id: toId(data.farm_id), quantity: data.quantity });
+    },
+
+    // --- Marketplace: location helpers for the listing form ---
+    // Nigerian state names, as a list of strings.
+    listNigerianStates: async function () {
+      return nameList(await request("GET", "/api/marketplace/states/"));
+    },
+    // City names matching what the user typed, as a list of strings. An empty query makes no request.
+    listCitySuggestions: async function (q) {
+      const term = String(q == null ? "" : q).trim();
+      if (!term) return [];
+      return nameList(await request("GET", "/api/marketplace/city-suggestions/?q=" + encodeURIComponent(term)));
     },
 
     // --- Marketplace: supplier management (products, listings, bulk offers) ---
